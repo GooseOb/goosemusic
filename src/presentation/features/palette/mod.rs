@@ -22,14 +22,14 @@ use crate::{
 
 impl MusicPlayer {
     pub fn open_palette(&mut self) -> Task<Message> {
-        self.open_palette_mode(PaletteMode::All)
+        self.open_palette_mode(PaletteMode::All, PaletteFilter::All)
     }
 
     pub fn open_playlist_picker(&mut self) -> Task<Message> {
-        self.open_palette_mode(PaletteMode::Playlists)
+        self.open_palette_mode(PaletteMode::All, PaletteFilter::Playlists)
     }
 
-    fn open_palette_mode(&mut self, mode: PaletteMode) -> Task<Message> {
+    fn open_palette_mode(&mut self, mode: PaletteMode, filter: PaletteFilter) -> Task<Message> {
         let recent = self
             .palette_state
             .commands()
@@ -42,7 +42,7 @@ impl MusicPlayer {
             recent,
             ..Default::default()
         }));
-        self.enter_palette_state(PaletteSurface::Search, PaletteFilter::All, String::new())
+        self.enter_palette_state(PaletteSurface::Search, filter, filter.marker().into())
     }
 
     fn enter_palette_state(
@@ -65,7 +65,7 @@ impl MusicPlayer {
     }
 
     pub fn open_playlist_add(&mut self, pending: PendingAdd) -> Task<Message> {
-        self.open_palette_mode(PaletteMode::AddToPlaylist(pending))
+        self.open_palette_mode(PaletteMode::AddToPlaylist(pending), PaletteFilter::All)
     }
 
     /// The live rows, recomputed from the palette's query and the stores it
@@ -531,11 +531,11 @@ mod tests {
 
         let _ = p.step_palette(-1);
         assert_eq!(selected(&p), len - 1);
-        assert_eq!(dialog_palette(&p).query, "");
+        assert_eq!(dialog_palette(&p).query, "#");
 
         let _ = p.step_palette(1);
         assert_eq!(selected(&p), 0);
-        assert_eq!(dialog_palette(&p).query, "");
+        assert_eq!(dialog_palette(&p).query, "#");
     }
 
     #[test]
@@ -550,9 +550,24 @@ mod tests {
     }
 
     #[test]
-    fn picker_modes_ignore_markers_and_tab() {
+    fn playlist_picker_keeps_the_marker_and_can_tab() {
         let mut p = player();
         let _ = p.open_playlist_picker();
+        assert_eq!(dialog_palette(&p).query, "#");
+        let _ = p.palette_input("#chil".into());
+        assert_eq!(dialog_palette(&p).filter, PaletteFilter::Playlists);
+        let _ = p.palette_tab(1);
+        assert_eq!(dialog_palette(&p).filter, PaletteFilter::Set);
+    }
+
+    #[test]
+    fn add_picker_ignores_markers_and_tab() {
+        let mut p = player();
+        let pane = p.session.focused;
+        let _ = p.open_playlist_add(PendingAdd {
+            indices: vec![0],
+            pane,
+        });
         let _ = p.palette_input("#chil".into());
         let palette = dialog_palette(&p);
         assert_eq!(palette.filter, PaletteFilter::All);

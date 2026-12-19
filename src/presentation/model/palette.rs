@@ -1,9 +1,10 @@
 //! Spotlight-style palette state (`F1` / `?` / `Ctrl+P`): fuzzy search over commands,
 //! views, saved library entries and playlists.
 //!
-//! The same overlay is the `Ctrl+K` playlist picker (`PaletteMode::Playlists`)
-//! and the add-to-playlist picker (`PaletteMode::AddToPlaylist`); both narrow
-//! the list to playlists, and the latter hands the chosen one to the caller.
+//! `Ctrl+K` opens the same overlay on the playlists filter (`#`), so it keeps
+//! the marker, tab cycling and Escape backing out like any other filter. The
+//! add-to-playlist picker (`PaletteMode::AddToPlaylist`) narrows the list to
+//! playlists and hands the chosen one to the caller.
 
 use std::borrow::Cow;
 
@@ -33,14 +34,13 @@ pub struct PendingAdd {
     pub pane: PaneId,
 }
 
-/// What the palette is being used for. `All` is the command/help surface
-/// (`F1` / `?` / `Ctrl+P`), `Playlists` is the `Ctrl+K` picker, and `AddToPlaylist` is
-/// the context-menu picker that hands the chosen list back to the caller.
+/// What the palette is being used for. `All` is the normal surface — including
+/// the `Ctrl+K` playlists filter — and `AddToPlaylist` is the context-menu
+/// picker that hands the chosen list back to the caller.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum PaletteMode {
     #[default]
     All,
-    Playlists,
     AddToPlaylist(PendingAdd),
 }
 
@@ -886,8 +886,8 @@ mod tests {
     #[test]
     fn playlist_picker_offers_only_playlists() {
         let p = player();
-        let mut palette = palette("");
-        palette.mode = PaletteMode::Playlists;
+        let mut palette = palette("#");
+        palette.filter = PaletteFilter::Playlists;
         let rows = palette.rows(&p);
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().all(|r| r.group == PaletteGroup::Playlists));

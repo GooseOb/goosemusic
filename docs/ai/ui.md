@@ -192,11 +192,11 @@ shelf it rides in, if any.
 ## Palette
 
 `presentation/model/palette.rs` + `presentation/model/command.rs`, `Dialog::Palette`. `F1` / `?` / `Ctrl+P`
-(or `Cmd+P`) opens the full surface; `Ctrl+K` opens the same overlay in
-`PaletteMode::Playlists`, and `PaletteMode::AddToPlaylist(PendingAdd)` is the
+(or `Cmd+P`) opens the full surface; `Ctrl+K` opens the same overlay on the
+playlists filter (`#`), and `PaletteMode::AddToPlaylist(PendingAdd)` is the
 context-menu add target. The full surface has fixed groups — Recent, Commands,
 Views, Library, Playlists — plus the set-value groups and a history group; the
-pickers only offer playlists and ignore filter markers.
+add target only offers playlists and ignores filter markers.
 
 `Palette::rows` filters with `FuzzyQuery` against the localized label *and* the
 command's untranslated `keywords`, so a command stays findable by a word its

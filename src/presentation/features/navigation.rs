@@ -185,8 +185,8 @@ impl MusicPlayer {
             .iter()
             .position(|t| t.same_identity(&track));
         if let Some(index) = index {
-            nav_task = nav_task.chain(self.move_hovered(TrackPos::new(index, pane)))
-        };
+            nav_task = nav_task.chain(self.move_hovered(TrackPos::new(index, pane)));
+        }
         nav_task
     }
 

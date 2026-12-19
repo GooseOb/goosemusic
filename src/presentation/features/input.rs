@@ -974,7 +974,10 @@ mod tests {
 
     #[test]
     fn palette_shortcuts_pick_the_mode_and_esc_closes() {
-        use crate::presentation::model::{palette::PaletteGroup, Dialog, PaletteMode, Shortcut};
+        use crate::presentation::model::{
+            palette::{PaletteFilter, PaletteGroup},
+            Dialog, PaletteMode, Shortcut,
+        };
         let mut p = player();
         p.playlists.create("Chill");
 
@@ -990,10 +993,17 @@ mod tests {
         let Some(Dialog::Palette(palette)) = &p.dialog else {
             panic!("expected the palette");
         };
-        assert_eq!(palette.mode, PaletteMode::Playlists);
+        assert_eq!(palette.mode, PaletteMode::All);
+        assert_eq!(palette.filter, PaletteFilter::Playlists);
+        assert_eq!(palette.query, "#");
         let rows = palette.rows(&p);
         assert!(!rows.is_empty());
         assert!(rows.iter().all(|row| row.group == PaletteGroup::Playlists));
+        let _ = p.update(Message::Shortcut(Shortcut::Escape));
+        let Some(Dialog::Palette(palette)) = &p.dialog else {
+            panic!("the filter backs out before the palette closes");
+        };
+        assert_eq!(palette.filter, PaletteFilter::All);
         let _ = p.update(Message::Shortcut(Shortcut::Escape));
         assert!(p.dialog.is_none());
     }

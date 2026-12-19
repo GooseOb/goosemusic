@@ -1,7 +1,6 @@
 //! The command palette (`F1` / `?` / `Ctrl+P`): fuzzy search over commands, views, saved
-//! library entries and playlists. `PaletteMode::Playlists` is the `Ctrl+K`
-//! picker, and `PaletteMode::AddToPlaylist` narrows to the add-to-playlist
-//! picker.
+//! library entries and playlists. `Ctrl+K` starts on the playlists filter,
+//! and `PaletteMode::AddToPlaylist` narrows to the add-to-playlist picker.
 
 use iced::{
     alignment,
@@ -115,7 +114,7 @@ fn palette_title<'a>(
         } else {
             text(strings.ctx_add_to_playlist)
         }),
-        _ => match &palette.surface {
+        PaletteMode::All => match &palette.surface {
             PaletteSurface::Set {
                 field: Some(field), ..
             } => Some(text((strings.palette_set_title)((field.field().label)(

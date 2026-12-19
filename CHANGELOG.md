@@ -18,6 +18,10 @@ auto-generated compare link below it.
 
 - Reduced latency between playback start, end, error and the UI reflecting it.
 
+## Changed
+
+- <kbd>Ctrl</kbd>+<kbd>K</kbd> opens the palette with playlsts as a filter, not as a separate palette mode, so you can navigate from it into other scopes.
+
 ## [1.8.3] - 2026-12-16
 
 ### Fixed
