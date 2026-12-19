@@ -10,6 +10,10 @@ auto-generated compare link below it.
 
 ## [Unreleased]
 
+### Added
+
+- Navigation history navigation in command palette (<kbd>Ctrl</kbd>+<kbd>P</kbd> and type `!`).
+
 ### Fixed
 
 - Reduced latency between playback start, end, error and the UI reflecting it.

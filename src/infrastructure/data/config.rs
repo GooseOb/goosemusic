@@ -14,6 +14,9 @@ pub struct Config {
     pub max_search_history_stored: usize,
     pub cache_max_size_mb: u64,
     pub max_recently_played: usize,
+    /// Maximum number of back/forward history entries kept per pane.
+    #[serde(default = "default_max_nav_history")]
+    pub max_nav_history: usize,
     pub volume_normalization: bool,
     /// The provider used to stream/download when a track lacks a streamable
     /// id or when playing a search-only (e.g. `MusicBrainz`) result. Constrained
@@ -67,6 +70,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_max_nav_history() -> usize {
+    20
+}
+
 fn default_translation_base_url() -> String {
     crate::application::settings::DEFAULT_BASE_URL.to_string()
 }
@@ -87,6 +94,7 @@ impl Default for Config {
             max_search_history_stored: 100,
             cache_max_size_mb: 1024,
             max_recently_played: 50,
+            max_nav_history: 20,
             volume_normalization: false,
             default_provider: ProviderId::YouTube,
             default_lyrics_provider: LyricsProvider::default(),
@@ -152,6 +160,7 @@ mod tests {
             max_search_history_stored: 7,
             cache_max_size_mb: 42,
             max_recently_played: 9,
+            max_nav_history: 7,
             volume_normalization: true,
             default_provider: ProviderId::SoundCloud,
             default_lyrics_provider: LyricsProvider::NetEase,
@@ -222,6 +231,7 @@ mod tests {
             cfg.translation_prompt,
             crate::application::settings::DEFAULT_PROMPT
         );
+        assert_eq!(cfg.max_nav_history, 20);
         assert!(cfg.check_updates_on_startup);
         assert!(cfg.check_dep_updates_on_startup);
         assert!(cfg.disabled_providers.is_empty());

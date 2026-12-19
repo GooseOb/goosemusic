@@ -195,8 +195,8 @@ shelf it rides in, if any.
 (or `Cmd+P`) opens the full surface; `Ctrl+K` opens the same overlay in
 `PaletteMode::Playlists`, and `PaletteMode::AddToPlaylist(PendingAdd)` is the
 context-menu add target. The full surface has fixed groups — Recent, Commands,
-Views, Library, Playlists — plus the set-value groups; the pickers only offer
-playlists and ignore filter markers.
+Views, Library, Playlists — plus the set-value groups and a history group; the
+pickers only offer playlists and ignore filter markers.
 
 `Palette::rows` filters with `FuzzyQuery` against the localized label *and* the
 command's untranslated `keywords`, so a command stays findable by a word its
@@ -242,12 +242,16 @@ in the view.
   seek through their playback messages; an invalid value keeps the palette open
   with a toast.
 - In the full palette Tab cycles All → Commands → Views → Library → Playlists →
-  Set, and `>`/`^`/`#`/`@` at the start jump straight to
-  Commands/Views/Playlists/Library. Each stop writes its marker into the input
-  (`=` for Set, empty for All), and only marked queries have the prefix stripped
-  before fuzzy matching. `PaletteFilter::split` owns that parsing for both the
-  input handler and row filtering. The empty-query hint line lists these
-  shortcuts and appears only in the full palette, never in the playlist pickers.
+  Set → History, and `>`/`^`/`#`/`@`/`!` at the start jump straight to
+  Commands/Views/Playlists/Library/History. Each stop writes its marker into the
+  input (`=` for Set, `!` for History, empty for All), and only marked queries
+  have the prefix stripped before fuzzy matching. `PaletteFilter::split` owns
+  that parsing for both the input handler and row filtering. The History rows
+  list the focused pane's `nav_history` with a trailing hint that is the signed
+  distance from the current position (`+3` forward, `-1` back; the current entry
+  has none), sorted by that distance from greatest to smallest; picking one
+  jumps straight to that entry. The empty-query hint line lists these shortcuts
+  and appears only in the full palette, never in the playlist pickers.
 
 ## Home
 

@@ -602,6 +602,7 @@ impl crate::presentation::model::MusicPlayer {
             }
             Message::NavigateBack(pane) => self.handle_navigate_back(pane),
             Message::NavigateForward(pane) => self.handle_navigate_forward(pane),
+            Message::NavigateToHistory(pane, index) => self.handle_navigate_to_history(pane, index),
             Message::SplitHorizontal(pane) => {
                 self.split_pane(pane, crate::presentation::model::SplitDir::Horizontal)
             }

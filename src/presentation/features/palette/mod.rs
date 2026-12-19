@@ -347,7 +347,7 @@ impl MusicPlayer {
                 self.dialog = None;
                 Task::done(id.message(self))
             }
-            item @ PaletteItem::View(_) => {
+            PaletteItem::View(_) | PaletteItem::History(_) => {
                 let Some(message) = item.message(self) else {
                     return Task::none();
                 };
@@ -486,6 +486,7 @@ mod tests {
             ("^", PaletteFilter::Views),
             ("#", PaletteFilter::Playlists),
             ("@", PaletteFilter::Library),
+            ("!", PaletteFilter::History),
         ] {
             let _ = p.palette_input(query.into());
             assert_eq!(dialog_palette(&p).filter, expected, "{query}");
@@ -509,6 +510,7 @@ mod tests {
             (PaletteFilter::Library, "@"),
             (PaletteFilter::Playlists, "#"),
             (PaletteFilter::Set, "="),
+            (PaletteFilter::History, "!"),
             (PaletteFilter::All, ""),
         ];
         for (mode, marker) in expected {

@@ -207,6 +207,7 @@ pub enum Message {
     NavigateTo(PaneId, ViewData),
     NavigateBack(PaneId),
     NavigateForward(PaneId),
+    NavigateToHistory(PaneId, usize),
     SplitHorizontal(PaneId),
     SplitVertical(PaneId),
     ClosePane(PaneId),

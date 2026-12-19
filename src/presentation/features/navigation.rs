@@ -4,7 +4,7 @@ use crate::{
         model::{
             interaction::TrackPos,
             pane::{PaneId, SplitDir, MAX_PANES},
-            Dialog, PaletteMode, ViewKind,
+            Dialog, Palette, PaletteMode, Pane, ViewKind,
         },
         ui::ids::track_list_id,
         update::{is_main_pane, pane_first_index, Message, MusicPlayer, Task, ViewData},
@@ -91,10 +91,11 @@ impl MusicPlayer {
         if matches!(data.kind, ViewKind::Home(_)) {
             self.bounds.forget_home_rails(pane);
         }
+        let limit = self.config.max_nav_history.max(1);
         let p = self.pane_mut(pane);
         p.nav_history.truncate(p.nav_history_pos + 1);
         p.nav_history.push(std::sync::Arc::new(data));
-        if p.nav_history.len() > 20 {
+        while p.nav_history.len() > limit {
             p.nav_history.remove(0);
         }
         p.nav_history_pos = p.nav_history.len() - 1;
@@ -128,20 +129,35 @@ impl MusicPlayer {
         nav_task.chain(home_task)
     }
 
-    pub fn handle_navigate_back(&mut self, pane: PaneId) -> Task<Message> {
-        if self.pane(pane).can_navigate_back() {
-            self.pane_mut(pane).nav_history_pos -= 1;
-            return self.sync_navigation(pane);
+    fn set_nav_history_pos_if(
+        &mut self,
+        pane_id: PaneId,
+        can_navigate: impl FnOnce(&Pane) -> bool,
+        next_pos: impl FnOnce(usize) -> usize,
+    ) -> Task<Message> {
+        let pane = self.pane_mut(pane_id);
+        if can_navigate(pane) {
+            pane.nav_history_pos = next_pos(pane.nav_history_pos);
+            self.sync_navigation(pane_id)
+        } else {
+            Task::none()
         }
-        Task::none()
+    }
+
+    pub fn handle_navigate_back(&mut self, pane: PaneId) -> Task<Message> {
+        self.set_nav_history_pos_if(pane, Pane::can_navigate_back, |pos| pos - 1)
     }
 
     pub fn handle_navigate_forward(&mut self, pane: PaneId) -> Task<Message> {
-        if self.pane(pane).can_navigate_forward() {
-            self.pane_mut(pane).nav_history_pos += 1;
-            return self.sync_navigation(pane);
-        }
-        Task::none()
+        self.set_nav_history_pos_if(pane, Pane::can_navigate_forward, |pos| pos + 1)
+    }
+
+    pub fn handle_navigate_to_history(&mut self, pane: PaneId, index: usize) -> Task<Message> {
+        self.set_nav_history_pos_if(
+            pane,
+            |p| index < p.nav_history.len() && index != p.nav_history_pos,
+            |_| index,
+        )
     }
 
     fn sync_navigation(&mut self, pane: PaneId) -> Task<Message> {
@@ -163,15 +179,15 @@ impl MusicPlayer {
         // copying the snapshot out of its `Arc` here is fine.
         let mut origin = (*origin).clone();
         origin.request_id = 0;
-        let nav_task = self.handle_navigate_to(pane, origin);
+        let mut nav_task = self.handle_navigate_to(pane, origin);
         let index = self
             .view_tracks_in(pane)
             .iter()
             .position(|t| t.same_identity(&track));
-        let Some(index) = index else {
-            return nav_task;
+        if let Some(index) = index {
+            nav_task = nav_task.chain(self.move_hovered(TrackPos::new(index, pane)))
         };
-        nav_task.chain(self.move_hovered(TrackPos::new(index, pane)))
+        nav_task
     }
 
     pub(crate) fn slot_for_request(&self, rid: u64) -> Option<(PaneId, usize)> {
@@ -259,10 +275,10 @@ impl MusicPlayer {
         // position would otherwise resolve against a missing pane.
         let dialog_pane = match &self.dialog {
             Some(Dialog::ContextMenu(m)) if is_main_pane(m.pos.pane) => Some(m.pos.pane),
-            Some(Dialog::Palette(p)) => match &p.mode {
-                PaletteMode::AddToPlaylist(add) if is_main_pane(add.pane) => Some(add.pane),
-                _ => None,
-            },
+            Some(Dialog::Palette(Palette {
+                mode: PaletteMode::AddToPlaylist(add),
+                ..
+            })) if is_main_pane(add.pane) => Some(add.pane),
             Some(Dialog::CardMenu(m)) if is_main_pane(m.pane) => Some(m.pane),
             Some(Dialog::Edit(e)) => Some(e.pos.pane),
             Some(Dialog::Translate(d)) => Some(d.pane),
@@ -390,7 +406,7 @@ mod tests {
     use crate::{
         domain::catalog::{ProviderId, SearchScope},
         infrastructure::data::config,
-        presentation::model::{message::BackendResult, ViewKind},
+        presentation::model::{message::BackendResult, pane::PaneDir, ViewKind},
     };
 
     fn player() -> MusicPlayer {
@@ -470,6 +486,60 @@ mod tests {
         // Returns to the initial (pre-navigation) view, not clobbered.
         assert!(matches!(p.view_data().kind, ViewKind::Playlist(_)));
         assert_eq!(p.pane(pane).nav_history.len(), 3);
+    }
+
+    #[test]
+    fn history_cap_is_configurable() {
+        let config = config::Config {
+            max_nav_history: 3,
+            ..config::Config::default()
+        };
+        let mut p = MusicPlayer::new_with(config);
+        p.reset_test_pane(vec![ViewData::new_playlist(0, "A".into())]);
+        let pane = p.session.focused;
+
+        for i in 1..=5 {
+            let _ = p.handle_navigate_to(pane, ViewData::new_playlist(i, format!("List {i}")));
+        }
+
+        let index_of_active = |p: &MusicPlayer| match &p.view_data().kind {
+            ViewKind::Playlist(e) => e.index,
+            _ => unreachable!(),
+        };
+        assert_eq!(p.pane(pane).nav_history.len(), 3);
+        assert_eq!(p.pane(pane).nav_history_pos, 2);
+        assert_eq!(index_of_active(&p), 5);
+
+        // Back walks within the capped window; the oldest retained entry is 3.
+        let _ = p.handle_navigate_back(pane);
+        let _ = p.handle_navigate_back(pane);
+        assert_eq!(index_of_active(&p), 3);
+        assert!(!p.can_navigate_back(pane));
+    }
+
+    #[test]
+    fn navigating_to_a_history_index_restores_that_view() {
+        let mut p = player();
+        let pane = p.session.focused;
+        for i in 1..=3 {
+            let _ = p.handle_navigate_to(pane, ViewData::new_playlist(i, format!("List {i}")));
+        }
+        assert_eq!(p.pane(pane).nav_history_pos, 3);
+
+        let _ = p.handle_navigate_to_history(pane, 1);
+        assert_eq!(p.pane(pane).nav_history_pos, 1);
+        assert_eq!(
+            match &p.view_data().kind {
+                ViewKind::Playlist(e) => e.index,
+                _ => unreachable!(),
+            },
+            1
+        );
+
+        // Out-of-range and current-position jumps are no-ops.
+        let _ = p.handle_navigate_to_history(pane, 99);
+        let _ = p.handle_navigate_to_history(pane, 1);
+        assert_eq!(p.pane(pane).nav_history_pos, 1);
     }
 
     #[test]
@@ -578,7 +648,6 @@ mod tests {
 
     #[test]
     fn focus_wraps_past_edge() {
-        use crate::presentation::model::pane::PaneDir;
         let mut p = player();
         let pane = p.session.focused;
         let _ = p.split_pane(pane, SplitDir::Horizontal);
@@ -634,7 +703,7 @@ mod tests {
         assert_eq!(p.focused_hovered_track(), None);
 
         // Ctrl+Arrow back reunites focus and hover on the recalled row.
-        let _ = p.focus_neighbor(crate::presentation::model::pane::PaneDir::Right);
+        let _ = p.focus_neighbor(PaneDir::Right);
         assert_eq!(p.session.focused, pane);
         assert_eq!(p.drag.hovered_track(), Some(TrackPos::new(2, pane)));
         assert_eq!(p.focused_hovered_track(), Some(TrackPos::new(2, pane)));
@@ -642,7 +711,7 @@ mod tests {
         // Moving onto an empty pane clears the hover instead of leaving it
         // stale in the old pane.
         p.view_data_in_mut(fork).set_tracks(Vec::new());
-        let _ = p.focus_neighbor(crate::presentation::model::pane::PaneDir::Left);
+        let _ = p.focus_neighbor(PaneDir::Left);
         assert_eq!(p.session.focused, fork);
         assert_eq!(p.drag.hovered_track(), None);
     }

@@ -7,10 +7,13 @@ use crate::{
         lyrics::LyricsProvider,
         support::load_state::LoadState,
     },
-    presentation::model::{
-        home::HomeData,
-        stats::{SnapshotKey, StatsPeriod, StatsSnapshot},
-        DatePickerOpen, DateSide, LyricsData, LyricsViewMode,
+    presentation::{
+        i18n::Strings,
+        model::{
+            home::HomeData,
+            stats::{SnapshotKey, StatsPeriod, StatsSnapshot},
+            DatePickerOpen, DateSide, LyricsData, LyricsViewMode,
+        },
     },
 };
 
@@ -353,6 +356,25 @@ impl ViewKind {
 }
 
 impl ViewData {
+    /// Short title used by pane headers and the palette's history rows.
+    pub fn title<'a>(&'a self, strings: &Strings) -> &'a str {
+        match &self.kind {
+            ViewKind::Home(_) => strings.home,
+            ViewKind::Search(s) if s.query.is_empty() => strings.search,
+            ViewKind::Search(s) => &s.query,
+            ViewKind::SongRadio(data) | ViewKind::ArtistRadio(data) => &data.title,
+            ViewKind::Artist(entry) => &entry.name,
+            ViewKind::Album(r) => &r.name,
+            ViewKind::PlaylistView(r) => &r.name,
+            ViewKind::Playlist(entry) => &entry.name,
+            ViewKind::Downloads => strings.downloads,
+            ViewKind::Trashbin => strings.trashbin,
+            ViewKind::Settings => strings.settings,
+            ViewKind::Stats(_) => strings.stats,
+            ViewKind::Lyrics(_) => strings.lyrics,
+        }
+    }
+
     /// True for Search and Radio views (the scrollable text lists).
     pub fn is_search_like(&self) -> bool {
         matches!(

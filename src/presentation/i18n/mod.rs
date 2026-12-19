@@ -261,6 +261,7 @@ pub struct Strings {
     pub hist_rows_lbl: &'static str,
     pub hist_entries_lbl: &'static str,
     pub recent_kept_lbl: &'static str,
+    pub nav_hist_lbl: &'static str,
     pub reset_defaults: &'static str,
 
     pub sec_providers: &'static str,
@@ -431,6 +432,7 @@ pub struct Strings {
     pub palette_hint: &'static str,
     pub palette_commands: &'static str,
     pub palette_views: &'static str,
+    pub palette_history: &'static str,
     pub pal_play_pause: &'static str,
     pub pal_next_track: &'static str,
     pub pal_prev_track: &'static str,

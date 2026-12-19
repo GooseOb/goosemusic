@@ -128,6 +128,14 @@ pub(crate) fn view_settings(player: &MusicPlayer) -> Element<'_, Message, AppThe
         |s| Message::SettingsChanged(SettingsChange::MaxRecentlyPlayed(s)),
     );
 
+    let nav_hist = text_input_row(
+        tr.direction,
+        tr.nav_hist_lbl,
+        &format!("{}", cfg.max_nav_history),
+        "20",
+        |s| Message::SettingsChanged(SettingsChange::MaxNavHistory(s)),
+    );
+
     let stats_toggle = checkbox(cfg.collect_stats)
         .label(tr.stats_collect_lbl)
         .on_toggle(|b| Message::SettingsChanged(SettingsChange::CollectStats(b)))
@@ -155,7 +163,7 @@ pub(crate) fn view_settings(player: &MusicPlayer) -> Element<'_, Message, AppThe
             section(
                 tr.direction,
                 tr.sec_history,
-                [hist_visible, hist_stored, recent],
+                [hist_visible, hist_stored, recent, nav_hist],
             ),
             section(
                 tr.direction,

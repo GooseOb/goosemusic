@@ -41,6 +41,7 @@ pub enum SetFieldId {
     MaxHistoryVisible,
     MaxHistoryStored,
     MaxRecentlyPlayed,
+    MaxNavHistory,
     CookieBrowser,
     TranslationBaseUrl,
     TranslationApiKey,
@@ -364,6 +365,14 @@ pub const SET_FIELDS: &[SetField] = &[
     .current(|p| Some(Cow::Owned(p.config.max_recently_played.to_string())))
     .bounds(Bound::at_least(1.0)),
     SetField::new(
+        SetFieldId::MaxNavHistory,
+        "nav-history",
+        |s| s.nav_hist_lbl,
+        "navigation back forward history entries kept",
+    )
+    .current(|p| Some(Cow::Owned(p.config.max_nav_history.to_string())))
+    .bounds(Bound::at_least(1.0)),
+    SetField::new(
         SetFieldId::CookieBrowser,
         "cookie-browser",
         |s| s.cookie_browser_lbl,
@@ -573,6 +582,9 @@ impl SetFieldId {
             Self::MaxRecentlyPlayed => {
                 uint_message(value, self.bounds()?, SettingsChange::MaxRecentlyPlayed)
             }
+            Self::MaxNavHistory => {
+                uint_message(value, self.bounds()?, SettingsChange::MaxNavHistory)
+            }
             Self::CookieBrowser => {
                 if value.eq_ignore_ascii_case("off") {
                     return Some(Message::SettingsChanged(SettingsChange::CookieBrowser(
@@ -691,6 +703,7 @@ mod tests {
             (SetFieldId::MaxHistoryVisible, "10"),
             (SetFieldId::MaxHistoryStored, "50"),
             (SetFieldId::MaxRecentlyPlayed, "20"),
+            (SetFieldId::MaxNavHistory, "20"),
             (SetFieldId::CookieBrowser, "off"),
             (SetFieldId::TranslationBaseUrl, "http://localhost:1234/v1"),
             (SetFieldId::TranslationApiKey, ""),

@@ -95,16 +95,18 @@ pub enum PaletteFilter {
     Library,
     Playlists,
     Set,
+    History,
 }
 
 impl PaletteFilter {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::All,
         Self::Commands,
         Self::Views,
         Self::Library,
         Self::Playlists,
         Self::Set,
+        Self::History,
     ];
 
     pub fn marker(self) -> &'static str {
@@ -115,6 +117,7 @@ impl PaletteFilter {
             Self::Library => "@",
             Self::Playlists => "#",
             Self::Set => "=",
+            Self::History => "!",
         }
     }
 
@@ -125,6 +128,7 @@ impl PaletteFilter {
             '@' => Some(Self::Library),
             '#' => Some(Self::Playlists),
             '=' => Some(Self::Set),
+            '!' => Some(Self::History),
             _ => None,
         }
     }
@@ -146,6 +150,7 @@ impl PaletteFilter {
             Self::Views => Some(PaletteGroup::Views),
             Self::Library => Some(PaletteGroup::Library),
             Self::Playlists => Some(PaletteGroup::Playlists),
+            Self::History => Some(PaletteGroup::History),
             Self::All | Self::Set => None,
         }
     }
@@ -185,6 +190,7 @@ pub enum PaletteGroup {
     Playlists,
     SetFields,
     SetValues,
+    History,
 }
 
 impl PaletteGroup {
@@ -197,6 +203,7 @@ impl PaletteGroup {
             Self::SetFields => strings.palette_set_fields,
             Self::SetValues => strings.palette_set_values,
             Self::Recent => strings.palette_recent,
+            Self::History => strings.palette_history,
         }
     }
 }
@@ -266,6 +273,8 @@ pub enum PaletteItem {
     /// Index into the field's generated options.
     SetValue(SetFieldId, usize),
     SetFree(SetFieldId),
+    /// Index into the focused pane's `nav_history`.
+    History(usize),
 }
 
 impl PaletteItem {
@@ -282,6 +291,7 @@ impl PaletteItem {
             | Self::SetField(_)
             | Self::SetValue(_, _)
             | Self::SetFree(_) => None,
+            Self::History(index) => Some(Message::NavigateToHistory(player.session.focused, index)),
         }
     }
 }
@@ -366,12 +376,43 @@ impl Palette {
     }
 
     pub fn rows<'a>(&'a self, player: &'a MusicPlayer) -> Vec<PaletteRow<'a>> {
-        let mut rows = match &self.surface {
-            PaletteSurface::Set { field, value } => Self::set_rows(player, *field, value),
-            PaletteSurface::Search => self.search_rows(player),
+        let mut rows = if self.filter != PaletteFilter::History {
+            match &self.surface {
+                PaletteSurface::Set { field, value } => Self::set_rows(player, *field, value),
+                PaletteSurface::Search => self.search_rows(player),
+            }
+        } else if self.mode == PaletteMode::All {
+            self.history_iter(player)
+        } else {
+            return Vec::new();
         };
         sort_rows(&mut rows);
         rows
+    }
+
+    fn history_iter<'a>(&'a self, player: &'a MusicPlayer) -> Vec<PaletteRow<'a>> {
+        let needle = FuzzyQuery::new(self.effective_query());
+        let pane = player.pane(player.session.focused);
+        let pos = pane.nav_history_pos;
+        pane.nav_history
+            .iter()
+            .enumerate()
+            .filter_map(move |(index, view)| {
+                let label = view.title(player.strings);
+                if !needle.matches(label) {
+                    return None;
+                }
+                let distance = index.cast_signed() - pos.cast_signed();
+                let hint = (distance != 0).then(|| Cow::Owned(format!("{distance:+}")));
+                Some(PaletteRow::new(
+                    PaletteItem::History(index),
+                    Cow::Borrowed(label),
+                    hint,
+                    PaletteGroup::History,
+                    distance as i32,
+                ))
+            })
+            .collect()
     }
 
     #[allow(clippy::too_many_lines)]
@@ -779,6 +820,32 @@ mod tests {
         let rows = pal.rows(&p);
         assert!(rows.iter().all(|row| row.group == PaletteGroup::Playlists));
         assert_eq!(rows.len(), 2);
+    }
+
+    #[test]
+    fn history_rows_show_signed_distance_in_forward_order() {
+        let mut p = player();
+        p.reset_test_pane(
+            (0..5)
+                .map(|i| ViewData::new_playlist(i, format!("List {i}")))
+                .collect(),
+        );
+        p.pane_mut(0).nav_history_pos = 1;
+        let mut pal = palette("!");
+        pal.filter = PaletteFilter::History;
+
+        let rows = pal.rows(&p);
+        let details: Vec<_> = rows
+            .iter()
+            .map(|row| row.detail.as_deref().unwrap_or("0"))
+            .collect();
+        assert_eq!(details, ["+3", "+2", "+1", "0", "-1"]);
+        assert!(rows.iter().all(|row| row.group == PaletteGroup::History));
+        assert_eq!(rows[0].item, PaletteItem::History(4));
+        assert!(matches!(
+            rows[0].item.message(&p),
+            Some(Message::NavigateToHistory(0, 4))
+        ));
     }
 
     #[test]

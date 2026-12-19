@@ -7,7 +7,7 @@ use iced::{
 use super::content::view_main_content;
 use crate::presentation::{
     icons,
-    model::{pane::PaneId, Message, MusicPlayer, ViewKind},
+    model::{pane::PaneId, Message, MusicPlayer},
     theme,
     theme::{AppTheme, Palette},
     ui::styles::{button_style_nav, fg_secondary, icon_color},
@@ -144,19 +144,5 @@ fn header_button(
 }
 
 fn pane_title(player: &MusicPlayer, pane: PaneId) -> &str {
-    match &player.view_data_in(pane).kind {
-        ViewKind::Home(_) => player.strings.home,
-        ViewKind::Search(s) if s.query.is_empty() => player.strings.search,
-        ViewKind::Search(s) => &s.query,
-        ViewKind::SongRadio(data) | ViewKind::ArtistRadio(data) => &data.title,
-        ViewKind::Artist(entry) => &entry.name,
-        ViewKind::Album(r) => &r.name,
-        ViewKind::PlaylistView(r) => &r.name,
-        ViewKind::Playlist(entry) => &entry.name,
-        ViewKind::Downloads => player.strings.downloads,
-        ViewKind::Trashbin => player.strings.trashbin,
-        ViewKind::Settings => player.strings.settings,
-        ViewKind::Stats(_) => player.strings.stats,
-        ViewKind::Lyrics(_) => player.strings.lyrics,
-    }
+    player.view_data_in(pane).title(player.strings)
 }

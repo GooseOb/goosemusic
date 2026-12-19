@@ -23,6 +23,7 @@ pub enum SettingsChange {
     MaxHistoryStored(String),
     CacheMaxSize(String),
     MaxRecentlyPlayed(String),
+    MaxNavHistory(String),
     VolumeNormalization(bool),
     DefaultProvider(crate::domain::catalog::ProviderId),
     DefaultLyricsProvider(crate::infrastructure::lyrics::LyricsProvider),
@@ -57,6 +58,12 @@ impl MusicPlayer {
         );
     }
 
+    fn set_usize(&mut self, value: &str, assign: impl FnOnce(&mut config::Config, usize)) {
+        if let Ok(n) = value.trim().parse::<usize>() {
+            self.set_config(|c| assign(c, n.max(1)));
+        }
+    }
+
     pub fn handle_settings_change(&mut self, change: SettingsChange) {
         match change {
             SettingsChange::DownloadDir(dir) => {
@@ -67,14 +74,10 @@ impl MusicPlayer {
                 }
             }
             SettingsChange::MaxHistoryVisible(v) => {
-                if let Ok(n) = v.trim().parse::<usize>() {
-                    self.set_config(|c| c.max_search_history_visible = n.max(1));
-                }
+                self.set_usize(&v, |c, n| c.max_search_history_visible = n);
             }
             SettingsChange::MaxHistoryStored(v) => {
-                if let Ok(n) = v.trim().parse::<usize>() {
-                    self.set_config(|c| c.max_search_history_stored = n.max(1));
-                }
+                self.set_usize(&v, |c, n| c.max_search_history_stored = n);
             }
             SettingsChange::CacheMaxSize(v) => {
                 if let Ok(n) = v.trim().parse::<u64>() {
@@ -83,9 +86,10 @@ impl MusicPlayer {
                 }
             }
             SettingsChange::MaxRecentlyPlayed(v) => {
-                if let Ok(n) = v.trim().parse::<usize>() {
-                    self.set_config(|c| c.max_recently_played = n.max(1));
-                }
+                self.set_usize(&v, |c, n| c.max_recently_played = n);
+            }
+            SettingsChange::MaxNavHistory(v) => {
+                self.set_usize(&v, |c, n| c.max_nav_history = n);
             }
             SettingsChange::VolumeNormalization(enabled) => {
                 self.set_config(|c| c.volume_normalization = enabled);
