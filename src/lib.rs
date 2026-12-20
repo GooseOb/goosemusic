@@ -14,7 +14,7 @@
 /// identity). The short lowercase identifier used for internal identifiers
 /// (package name, D-Bus service name, config/data/cache directories, iced
 /// theme name) is `"goosemusic"`.
-pub const APP_NAME: &str = "GooseOb's Music Player";
+pub const APP_NAME: &str = "GooseMusic Player";
 
 mod application;
 mod domain;

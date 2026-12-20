@@ -35,7 +35,7 @@ pub fn start(
         let hwnd = hwnd_raw.map(|p| p as *mut c_void);
         let config = PlatformConfig {
             dbus_name: "goosemusic",
-            display_name: "GooseOb's Music Player",
+            display_name: "GooseMusic Player",
             hwnd,
         };
         let mut controls = match MediaControls::new(config) {

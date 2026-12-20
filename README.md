@@ -1,4 +1,4 @@
-# GooseOb's Music Player
+# GooseMusic Player
 
 ![Screenshot](./docs/plr_screen.png)
 

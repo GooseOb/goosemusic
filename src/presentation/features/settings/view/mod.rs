@@ -7,7 +7,7 @@ mod updates;
 
 use iced::{
     alignment,
-    widget::{checkbox, scrollable, text, Container},
+    widget::{checkbox, scrollable, text, Container, Row},
     Element, Length,
 };
 
@@ -65,10 +65,15 @@ pub(crate) fn view_settings(player: &MusicPlayer) -> Element<'_, Message, AppThe
     let tr = player.strings;
     let dir = tr.direction;
 
-    let footer = Container::new(
-        text(crate::APP_NAME)
-            .size(theme::TEXT_SIZE_XL)
-            .style(fg_accent()),
+    let header = Container::new(
+        Row::with_children([
+            text(crate::APP_NAME)
+                .size(theme::TEXT_SIZE_XL)
+                .style(fg_accent())
+                .into(),
+            text("by GooseOb").style(fg_secondary()).into(),
+        ])
+        .spacing(theme::SPACING_SM),
     )
     .width(Length::Fill)
     .align_x(alignment::Horizontal::Center);
@@ -150,7 +155,7 @@ pub(crate) fn view_settings(player: &MusicPlayer) -> Element<'_, Message, AppThe
 
     let content = dir
         .column([
-            footer.into(),
+            header.into(),
             section(
                 tr.direction,
                 tr.sec_playback,

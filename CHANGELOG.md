@@ -10,6 +10,8 @@ auto-generated compare link below it.
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-20
+
 ### Added
 
 - Navigation history navigation in command palette (<kbd>Ctrl</kbd>+<kbd>P</kbd> and type `!`).
@@ -17,10 +19,11 @@ auto-generated compare link below it.
 ### Fixed
 
 - Reduced latency between playback start, end, error and the UI reflecting it.
-- Scroll no longer resets after closing tracklist search or splitting.
+- Scroll no longer resets after closing tracklist search or creating a split view.
 
 ## Changed
 
+- Renamed "GooseOb's Music Player" to "GooseMusic Player".
 - <kbd>Ctrl</kbd>+<kbd>K</kbd> opens the palette with playlsts as a filter, not as a separate palette mode, so you can navigate from it into other scopes.
 
 ## [1.8.3] - 2026-12-16
@@ -352,7 +355,8 @@ Plain lyrics are now displayed correctly when synced lyrics are not available.
 - Clearing non-main list selection on navigation.
 - Selection ordering; Ctrl+C / Ctrl+V now respect the hovered list.
 
-[Unreleased]: https://github.com/GooseOb/music_plr/compare/v1.8.3...HEAD
+[Unreleased]: https://github.com/GooseOb/music_plr/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/GooseOb/music_plr/compare/v1.8.4...v1.9.0
 [1.8.3]: https://github.com/GooseOb/music_plr/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/GooseOb/music_plr/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/GooseOb/music_plr/compare/v1.8.0...v1.8.1

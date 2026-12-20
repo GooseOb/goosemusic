@@ -24,11 +24,11 @@ use crate::{
 };
 
 const API_BASE: &str = "https://api.audius.co/v1";
-const APP_NAME: &str = "goosemusic";
+const AUDIUS_APP_NAME: &str = "goosemusic";
 const BROWSE_LIMIT: usize = 50;
 
 fn get(path: &str, params: &[(&str, String)]) -> Result<Value> {
-    let mut url = format!("{API_BASE}{path}?app_name={APP_NAME}");
+    let mut url = format!("{API_BASE}{path}?app_name={AUDIUS_APP_NAME}");
     for (key, value) in params {
         let _ = write!(url, "&{key}={}", crate::util::urlencode(value));
     }
@@ -147,7 +147,7 @@ fn year(value: &Value) -> String {
 }
 
 fn stream_endpoint(id: &str) -> String {
-    format!("{API_BASE}/tracks/{id}/stream?app_name={APP_NAME}")
+    format!("{API_BASE}/tracks/{id}/stream?app_name={AUDIUS_APP_NAME}")
 }
 
 fn album_badge(playlist: &Value) -> &'static str {
