@@ -22,7 +22,7 @@ use crate::{
                 icon_style_tab,
             },
             widgets::{
-                empty_state, icon_button, link_button, track_row_layout, view_track_list,
+                empty_state, icon_button, link_button, or_space, track_row_layout, view_track_list,
                 view_track_list_search, view_track_row, virtual_scrollable,
             },
         },
@@ -44,11 +44,11 @@ pub(crate) fn view_queue_panel(player: &MusicPlayer) -> Element<'_, Message, App
         QueueTab::RecentlyPlayed => view_recently_played_tab(player),
     };
 
-    Container::new(Column::with_children(
-        std::iter::once(tab_bar.into())
-            .chain(list_search)
-            .chain([view]),
-    ))
+    Container::new(Column::with_children([
+        tab_bar.into(),
+        or_space(list_search),
+        view,
+    ]))
     .width(queue_width)
     .style(bg_secondary())
     .into()

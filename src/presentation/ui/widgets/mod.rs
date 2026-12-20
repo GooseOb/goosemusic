@@ -6,6 +6,7 @@ mod primary_selection;
 mod progress_bar;
 mod right_click;
 mod row;
+mod slot;
 mod spinner;
 mod thumbnail;
 mod track_list;
@@ -20,6 +21,7 @@ pub(crate) use primary_selection::selectable_input;
 pub use progress_bar::ProgressBar;
 pub use right_click::RightClickArea;
 pub use row::*;
+pub(crate) use slot::or_space;
 pub use thumbnail::*;
 pub(crate) use track_list::{
     track_row_layout, view_track_list, view_track_row, virtual_scrollable,

@@ -15,7 +15,7 @@ use crate::{
         },
         model::{pane::PaneId, Message, MusicPlayer, ViewKind},
         theme::AppTheme,
-        ui::widgets::{browse_meta, view_track_list_search},
+        ui::widgets::{browse_meta, or_space, view_track_list_search},
     },
 };
 
@@ -54,10 +54,5 @@ pub(super) fn view_main_content(
         ViewKind::Stats(data) => view_stats(player, pane, data),
     };
 
-    Column::with_children(
-        std::iter::once(view_search_bar(player, pane))
-            .chain(list_search)
-            .chain([view]),
-    )
-    .into()
+    Column::with_children([view_search_bar(player, pane), or_space(list_search), view]).into()
 }

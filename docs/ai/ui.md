@@ -124,7 +124,7 @@ Accessors `hovered_track()`/`set_hovered*`, cleanup via `cleanup()`.
 track is selected, otherwise to that track only, while "Play"/radio target only
 it. `Recent` rows come from the recently-played store. Right-click focuses the
 source pane. A menu opened from inside a dialog (the Edit popup's manual search)
-stashes the dialog in `return_to`; `view_dialog_overlay` draws it *underneath* the
+stashes the dialog in `return_to`; `view_dialog_overlay` draws it _underneath_ the
 menu, and `close_context_menu`/`take_context_menu` hand it back, so the
 single-overlay `Dialog` slot survives. That list also drops the `Edit` entry (it
 would replace the editor it came from).
@@ -171,7 +171,7 @@ comes from `card_row_id` and its offset lives in `card_rows` — filled by
 enumerable sections. Installing a Home view runs `forget_home_rails(pane)` because
 the rebuilt rails start at the top.
 
-The capture pass is a *snapshot*, never a precondition for drawing:
+The capture pass is a _snapshot_, never a precondition for drawing:
 `virtual_scrollable` renders a screenful from the top when a list has no geometry
 yet (the window height overestimates the list viewport for that one frame) and
 clamps a stale offset to current content. `MusicPlayer::update` schedules one
@@ -198,7 +198,7 @@ context-menu add target. The full surface has fixed groups — Recent, Commands,
 Views, Library, Playlists — plus the set-value groups and a history group; the
 add target only offers playlists and ignores filter markers.
 
-`Palette::rows` filters with `FuzzyQuery` against the localized label *and* the
+`Palette::rows` filters with `FuzzyQuery` against the localized label _and_ the
 command's untranslated `keywords`, so a command stays findable by a word its
 locale words differently. Rows are plain data (`PaletteItem` =
 `Command`/`View`/`Library(usize)`/`Playlist(usize)`/`ServerPlaylist(usize)`, the
@@ -340,6 +340,6 @@ clears a scrollable's scrollbar keep their physical side on purpose: iced's scro
 origin and overlay offsets are left-fixed and its scrollbars are right-fixed.
 
 Never right-align a `Text` that has `width(Length::Fill)`: iced draws a
-right-to-left paragraph at the box's right edge *plus* its own width, so the
+right-to-left paragraph at the box's right edge _plus_ its own width, so the
 glyphs land outside the widget. Wrap it in `direction::leading`/`trailing` (a
 `Fill` container that aligns its child) instead.
