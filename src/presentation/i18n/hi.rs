@@ -205,6 +205,7 @@ pub const STRINGS: Strings = Strings {
     cap_server_playlists: "सर्वर प्लेलिस्ट",
 
     find_in_list: "सूची में खोजें…",
+    find_in_list_button: "सूची में खोजें",
     scope_songs: "गाने",
     scope_videos: "वीडियो",
     scope_artists: "कलाकार",

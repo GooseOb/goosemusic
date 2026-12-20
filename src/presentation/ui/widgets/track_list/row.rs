@@ -235,7 +235,7 @@ fn track_row_layout_inner<'a>(
     let artist_subtitle = subtitle_artists(pane, track, player.strings.direction);
 
     inner_row_layout(
-        player.strings.direction,
+        dir,
         leading,
         thumbnail(theme::THUMBNAIL_SIZE, thumb),
         &track.title,

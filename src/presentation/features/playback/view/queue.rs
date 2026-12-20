@@ -7,11 +7,10 @@ use iced::{
 use crate::{
     domain::playback::QueueTab,
     presentation::{
-        i18n::Strings,
         icons,
         model::{
             interaction::TrackPos,
-            pane::{is_main_pane, QUEUE_PANE_ID, RECENT_PANE_ID},
+            pane::{is_main_pane, PaneId, QUEUE_PANE_ID, RECENT_PANE_ID},
             Message, MusicPlayer, ViewKind,
         },
         theme,
@@ -81,7 +80,7 @@ fn queue_tab<'a>(
     let active = player.session.queue.queue_tab == queue_tab;
 
     Button::new(
-        player.strings.direction.leading(
+        dir.leading(
             dir.row(
                 [
                     icons::icon(icons::MUSIC_ICON, theme::ICON_SIZE_SM)
@@ -223,7 +222,7 @@ fn view_queue_tab(player: &MusicPlayer) -> Element<'_, Message, AppTheme> {
                 snap: true,
             })
             .into(),
-        up_next_header(tr, upcoming.len() > 1),
+        up_next_header(player, upcoming.len() > 1, QUEUE_PANE_ID),
         up_next,
     ])
     .width(Length::Fill)
@@ -231,7 +230,16 @@ fn view_queue_tab(player: &MusicPlayer) -> Element<'_, Message, AppTheme> {
     .into()
 }
 
-fn up_next_header(tr: &Strings, can_shuffle: bool) -> Element<'_, Message, AppTheme> {
+fn up_next_header(
+    player: &MusicPlayer,
+    can_shuffle: bool,
+    pane: PaneId,
+) -> Element<'_, Message, AppTheme> {
+    let tr = player.strings;
+    let search_open = player
+        .track_list_search
+        .as_ref()
+        .is_some_and(|fs| fs.pane == pane);
     let up_next_text = text(tr.up_next).style(fg_accent()).into();
     Container::new(if can_shuffle {
         tr.direction
@@ -239,6 +247,12 @@ fn up_next_header(tr: &Strings, can_shuffle: bool) -> Element<'_, Message, AppTh
                 [
                     up_next_text,
                     Space::new().width(Length::Fill).into(),
+                    (!search_open)
+                        .then(|| {
+                            icon_button(icons::SEARCH_ICON, theme::ICON_SIZE_SM, icon_style_fg())
+                                .on_press(Message::OpenTrackListSearch(pane))
+                        })
+                        .into(),
                     icon_button(icons::SHUFFLE_ICON, theme::ICON_SIZE_SM, icon_style_fg())
                         .on_press(Message::ShuffleQueue)
                         .into(),

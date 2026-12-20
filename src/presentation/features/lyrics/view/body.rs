@@ -77,11 +77,8 @@ pub(super) fn view_bottom_controls<'a>(
         LyricsViewMode::Synced,
         LyricsViewMode::Plain,
     ];
-    let labels = [
-        player.strings.lyrics_selectable,
-        player.strings.lyrics_synced,
-        player.strings.lyrics_plain,
-    ];
+    let tr = player.strings;
+    let labels = [tr.lyrics_selectable, tr.lyrics_synced, tr.lyrics_plain];
 
     let picker = scope_tab_row_h_scroll(MODES.iter().zip(labels).map(|(&mode, label)| {
         (
@@ -116,19 +113,19 @@ pub(super) fn view_bottom_controls<'a>(
             }))
             .chain([
                 (
-                    Cow::Borrowed(player.strings.translate_with_ai),
+                    Cow::Borrowed(tr.translate_with_ai),
                     false,
                     Some(Message::OpenTranslateDialog(pane)),
                 ),
                 (
-                    Cow::Borrowed(player.strings.add_custom),
+                    Cow::Borrowed(tr.add_custom),
                     false,
                     Some(Message::StartCustomLyricsEdit(pane)),
                 ),
             ]),
     );
 
-    let dir = player.strings.direction;
+    let dir = tr.direction;
     dir.row([dir.leading(provider_row), dir.trailing(picker)].into_iter())
         .spacing(theme::SPACING_SM)
         .padding(theme::SPACING_SM)

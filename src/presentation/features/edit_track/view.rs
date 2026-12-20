@@ -10,9 +10,9 @@ use crate::{
     domain::catalog::{ProviderId, ProviderTrack},
     infrastructure::{providers, support::load_state::LoadState},
     presentation::{
+        i18n::Strings,
         model::{pane::MANUAL_SEARCH_PANE_ID, EditTrackField, Message, MusicPlayer},
-        theme,
-        theme::AppTheme,
+        theme::{self, AppTheme},
         ui::{
             ids::edit_manual_search_input_id,
             overlay::view_dialog,
@@ -29,11 +29,11 @@ use crate::{
 /// Opens the Edit popup's manual-search step for one provider. Offered only
 /// where a search could actually answer it.
 fn manual_search_button(
-    player: &MusicPlayer,
+    tr: &Strings,
     provider: ProviderId,
 ) -> Option<Element<'_, Message, AppTheme>> {
     providers::capabilities(provider).search.then(|| {
-        text_button(player.strings.manual_search)
+        text_button(tr.manual_search)
             .on_press(Message::EditTrackManualSearch(provider))
             .into()
     })
@@ -46,23 +46,24 @@ fn provider_row<'a>(
     source: ProviderId,
     finding: bool,
 ) -> Element<'a, Message, AppTheme> {
-    let dir = player.strings.direction;
-    let manual_search = manual_search_button(player, provider);
+    let tr = player.strings;
+    let dir = tr.direction;
+    let provider_text = text(tr.provider(provider)).into();
     let header: Element<'a, Message, AppTheme> = match pt {
         Some(_pt) => dir
             .row(
                 [
-                    text(player.strings.provider(provider)).into(),
+                    provider_text,
                     if provider == source {
-                        text(player.strings.current).style(fg_secondary()).into()
+                        text(tr.current).style(fg_secondary()).into()
                     } else {
-                        text_button(player.strings.select)
+                        text_button(tr.select)
                             .on_press(Message::EditTrackSelectProvider(provider))
                             .into()
                     },
                 ]
                 .into_iter()
-                .chain(manual_search),
+                .chain(manual_search_button(tr, provider)),
             )
             .spacing(theme::SPACING_SM)
             .align_y(alignment::Vertical::Center)
@@ -70,22 +71,22 @@ fn provider_row<'a>(
         None if providers::capabilities(provider).search => dir
             .row(
                 [
-                    text(player.strings.provider(provider)).into(),
+                    provider_text,
                     if finding {
-                        text_button(player.strings.finding).into()
+                        text_button(tr.finding).into()
                     } else {
-                        text_button(player.strings.find)
+                        text_button(tr.find)
                             .on_press(Message::EditTrackFindProvider(provider))
                             .into()
                     },
                 ]
                 .into_iter()
-                .chain(manual_search),
+                .chain(manual_search_button(tr, provider)),
             )
             .spacing(theme::SPACING_SM)
             .align_y(alignment::Vertical::Center)
             .into(),
-        None => text(player.strings.provider(provider)).into(),
+        None => provider_text,
     };
 
     let body: Element<'a, Message, AppTheme> = match pt {
@@ -93,45 +94,29 @@ fn provider_row<'a>(
             let album: &str = pt.album.as_ref().map_or_default(|a| a.name.as_str());
 
             dir.column([
-                disabled_text_input_row(player.strings.direction, player.strings.lbl_id, &pt.id),
-                disabled_text_input_row(player.strings.direction, player.strings.lbl_url, &pt.url),
-                disabled_text_input_row(
-                    player.strings.direction,
-                    player.strings.lbl_artist_ids,
-                    &pt.artist_ids.join(", "),
-                ),
-                disabled_text_input_row(
-                    player.strings.direction,
-                    player.strings.lbl_duration_secs,
-                    &pt.duration.to_string(),
-                ),
+                disabled_text_input_row(dir, tr.lbl_id, &pt.id),
+                disabled_text_input_row(dir, tr.lbl_url, &pt.url),
+                disabled_text_input_row(dir, tr.lbl_artist_ids, &pt.artist_ids.join(", ")),
+                disabled_text_input_row(dir, tr.lbl_duration_secs, &pt.duration.to_string()),
                 dir.row(
                     [
                         thumbnail(
                             theme::PLAYBAR_THUMBNAIL_SIZE,
                             player.thumbnail_index.get(provider, &pt.id),
                         ),
-                        disabled_text_input_row(
-                            player.strings.direction,
-                            player.strings.lbl_thumbnail,
-                            &pt.thumbnail,
-                        ),
+                        disabled_text_input_row(dir, tr.lbl_thumbnail, &pt.thumbnail),
                     ]
                     .into_iter(),
                 )
                 .spacing(theme::SPACING_SM)
                 .into(),
-                disabled_text_input_row(player.strings.direction, player.strings.lbl_album, album),
-                disabled_text_input_row(
-                    player.strings.direction,
-                    player.strings.lbl_genres,
-                    &pt.genres.join(", "),
-                ),
+                disabled_text_input_row(dir, tr.lbl_album, album),
+                disabled_text_input_row(dir, tr.lbl_genres, &pt.genres.join(", ")),
             ])
             .spacing(theme::SPACING_XS)
             .into()
         }
-        None => text(player.strings.not_linked).style(fg_secondary()).into(),
+        None => text(tr.not_linked).style(fg_secondary()).into(),
     };
 
     dir.column([header, body]).spacing(theme::SPACING_SM).into()
@@ -147,7 +132,8 @@ pub(crate) fn view_edit_track<'a>(
         return view_edit_manual_search(player, manual);
     }
 
-    let dir = player.strings.direction;
+    let tr = player.strings;
+    let dir = tr.direction;
 
     // List every searchable provider plus any extra provider the track
     // already carries an identity for (e.g. Local for imported files), so
@@ -175,14 +161,12 @@ pub(crate) fn view_edit_track<'a>(
 
     let providers_block = dir
         .column([
-            text(player.strings.providers)
+            text(tr.providers)
                 .style(fg_accent())
                 .size(theme::TEXT_SIZE_LG)
                 .into(),
             if provider_rows.peek().is_none() {
-                text(player.strings.no_provider_data)
-                    .style(fg_secondary())
-                    .into()
+                text(tr.no_provider_data).style(fg_secondary()).into()
             } else {
                 dir.column(provider_rows).spacing(theme::SPACING_SM).into()
             },
@@ -190,36 +174,24 @@ pub(crate) fn view_edit_track<'a>(
         .spacing(theme::SPACING_SM)
         .into();
 
-    let save_btn = dialog_button(player.strings.save)
+    let save_btn = dialog_button(tr.save)
         .style(button_style_primary())
         .on_press(Message::SaveEditTrack);
 
-    let cancel_btn = dialog_button(player.strings.cancel).on_press(Message::CloseDialog);
+    let cancel_btn = dialog_button(tr.cancel).on_press(Message::CloseDialog);
 
     let body = dir
         .column([
             Column::with_children([
-                text_input_row(
-                    player.strings.direction,
-                    player.strings.lbl_title,
-                    &edit.title,
-                    player.strings.ph_track_title,
-                    |v| Message::EditTrackField(EditTrackField::Title, v),
-                ),
-                text_input_row(
-                    player.strings.direction,
-                    player.strings.lbl_artist,
-                    &edit.artist,
-                    player.strings.ph_track_artist,
-                    |v| Message::EditTrackField(EditTrackField::Artist, v),
-                ),
-                text_input_row(
-                    player.strings.direction,
-                    player.strings.lbl_genres,
-                    &edit.genres,
-                    "",
-                    |v| Message::EditTrackField(EditTrackField::Genres, v),
-                ),
+                text_input_row(dir, tr.lbl_title, &edit.title, tr.ph_track_title, |v| {
+                    Message::EditTrackField(EditTrackField::Title, v)
+                }),
+                text_input_row(dir, tr.lbl_artist, &edit.artist, tr.ph_track_artist, |v| {
+                    Message::EditTrackField(EditTrackField::Artist, v)
+                }),
+                text_input_row(dir, tr.lbl_genres, &edit.genres, "", |v| {
+                    Message::EditTrackField(EditTrackField::Genres, v)
+                }),
             ])
             .spacing(theme::SPACING_SM)
             .into(),
@@ -230,15 +202,9 @@ pub(crate) fn view_edit_track<'a>(
 
     let dialog = dir
         .column([
-            text(player.strings.edit_track)
-                .size(theme::TEXT_SIZE_LG)
-                .into(),
+            text(tr.edit_track).size(theme::TEXT_SIZE_LG).into(),
             scrollable(body).height(Length::Fill).into(),
-            dialog_button_row(
-                player.strings.direction,
-                [cancel_btn.into(), save_btn.into()].into_iter(),
-            )
-            .into(),
+            dialog_button_row(dir, [cancel_btn.into(), save_btn.into()].into_iter()).into(),
         ])
         .spacing(theme::SPACING_MD)
         .padding(theme::SPACING_MD)
@@ -272,6 +238,7 @@ pub(crate) fn view_edit_manual_search<'a>(
     manual: &'a crate::presentation::model::EditManualSearch,
 ) -> Element<'a, Message, AppTheme> {
     let tr = player.strings;
+    let dir = tr.direction;
 
     let placeholder = tr.search_placeholder(manual.provider);
     let query = selectable_input(
@@ -279,7 +246,7 @@ pub(crate) fn view_edit_manual_search<'a>(
         text_input(&placeholder, &manual.query)
             .on_input(Message::EditTrackManualQuery)
             .on_submit(Message::EditTrackManualRun)
-            .align_x(tr.direction.align())
+            .align_x(dir.align())
             .padding([theme::SPACING_SM, theme::SPACING_MD])
             .id(edit_manual_search_input_id())
             .width(Length::Fill),
@@ -287,7 +254,7 @@ pub(crate) fn view_edit_manual_search<'a>(
     let search_btn = search_button(manual.can_run().then_some(Message::EditTrackManualRun));
 
     let scopes = scope_tab_row(
-        tr.direction,
+        dir,
         manual.provider.track_scopes().into_iter().map(|scope| {
             (
                 player.scope_name(scope),
@@ -311,18 +278,13 @@ pub(crate) fn view_edit_manual_search<'a>(
             text((tr.manual_search_on)(&tr.provider(manual.provider)))
                 .size(theme::TEXT_SIZE_LG)
                 .into(),
-            tr.direction
-                .row([query, search_btn.into()].into_iter())
+            dir.row([query, search_btn.into()].into_iter())
                 .spacing(theme::SPACING_SM)
                 .align_y(alignment::Vertical::Center)
                 .into(),
             scopes,
             manual_search_results(player, manual),
-            dialog_button_row(
-                tr.direction,
-                [cancel_btn.into(), confirm_btn.into()].into_iter(),
-            )
-            .into(),
+            dialog_button_row(dir, [cancel_btn.into(), confirm_btn.into()].into_iter()).into(),
         ])
         .spacing(theme::SPACING_SM)
         .align_x(alignment::Horizontal::Center)

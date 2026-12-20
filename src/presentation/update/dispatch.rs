@@ -547,6 +547,7 @@ impl crate::presentation::model::MusicPlayer {
                 Task::none()
             }
             Message::OpenAndPlayPlaylist(index) => self.handle_open_and_play_playlist(index),
+            Message::OpenTrackListSearch(pane) => self.open_track_list_search_in(pane),
             Message::TrackListSearchInput(query) => self.handle_track_list_search_input(query),
             Message::TrackListSearchNext => self.handle_track_list_search_step(1),
             Message::TrackListSearchPrev => self.handle_track_list_search_step(-1),

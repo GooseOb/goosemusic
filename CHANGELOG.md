@@ -10,9 +10,9 @@ auto-generated compare link below it.
 
 ## [Unreleased]
 
-### Changed
+### Added
 
-- Minimum supported Rust version is now 1.100.
+- "Find in list" button in playlist-like views and queue tab.
 
 ## [1.9.0] - 2026-12-20
 

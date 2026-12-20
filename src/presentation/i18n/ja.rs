@@ -217,6 +217,7 @@ pub const STRINGS: Strings = Strings {
     cap_server_playlists: "サーバーのプレイリスト",
 
     find_in_list: "リスト内を検索…",
+    find_in_list_button: "リスト内を検索",
     scope_songs: "曲",
     scope_videos: "動画",
     scope_artists: "アーティスト",

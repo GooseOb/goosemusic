@@ -1,6 +1,6 @@
 use iced::{
     alignment,
-    widget::{text, text_input, Column},
+    widget::{text, text_input, Button, Column},
     Element, Length,
 };
 
@@ -14,10 +14,11 @@ use super::{
 use crate::{
     infrastructure::support::load_state::LoadState,
     presentation::{
+        icons,
         model::{pane::PaneId, Message, MusicPlayer},
         theme,
         theme::AppTheme,
-        ui::styles::fg_secondary,
+        ui::styles::{fg_secondary, icon_style_fg},
     },
 };
 
@@ -84,15 +85,41 @@ fn save_as_playlist_button<'a>(
 /// because its body reads the store instead of the pane's `LoadState`.
 pub(crate) fn track_page_header<'a>(
     player: &'a MusicPlayer,
+    pane: PaneId,
     spec: TrackPage<'a>,
     browser_url: Option<&str>,
     leading_buttons: impl DoubleEndedIterator<Item = Element<'a, Message, AppTheme>>,
 ) -> Element<'a, Message, AppTheme> {
+    let search_open = player
+        .track_list_search
+        .as_ref()
+        .is_some_and(|fs| fs.pane == pane);
+    let dir = player.strings.direction;
+
+    let find = (player.track_count_in(pane) > 0 && !search_open).then(|| {
+        Button::new(
+            dir.row(
+                [
+                    icons::icon(icons::SEARCH_ICON, theme::ICON_SIZE_MD)
+                        .style(icon_style_fg())
+                        .into(),
+                    text(player.strings.find_in_list_button)
+                        .align_y(alignment::Vertical::Center)
+                        .into(),
+                ]
+                .into_iter(),
+            )
+            .spacing(theme::SPACING_SM)
+            .align_y(alignment::Vertical::Center),
+        )
+        .padding([theme::SPACING_XS, theme::SPACING_SM])
+        .on_press(Message::OpenTrackListSearch(pane))
+        .into()
+    });
     let buttons = leading_buttons
-        .into_iter()
+        .chain(find)
         .chain(browser_url.map(|url| open_in_browser_button(player.strings, url)));
 
-    let dir = player.strings.direction;
     let align = dir.align();
     let heading: Element<'a, Message, AppTheme> = match spec.title {
         PageTitle::Label(label) => text(label).size(theme::TEXT_SIZE_LG).into(),
@@ -151,6 +178,7 @@ pub(crate) fn view_track_page<'a>(
 ) -> Element<'a, Message, AppTheme> {
     let header = track_page_header(
         player,
+        pane,
         spec,
         browser_url,
         leading_buttons

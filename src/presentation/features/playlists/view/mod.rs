@@ -69,6 +69,7 @@ pub(crate) fn view_playlist<'a>(
 
     let header = track_page_header(
         player,
+        pane,
         TrackPage {
             thumbnail: PageThumbnail::Mosaic(cover),
             title: PageTitle::Rename {
@@ -84,10 +85,10 @@ pub(crate) fn view_playlist<'a>(
         },
         None,
         [
-            add_local.into(),
             icon_button_delete()
                 .on_press(Message::ShowDeleteConfirm(entry.index))
                 .into(),
+            add_local.into(),
         ]
         .into_iter(),
     );

@@ -203,6 +203,7 @@ pub const STRINGS: Strings = Strings {
     cap_server_playlists: "قوائم تشغيل الخادم",
 
     find_in_list: "بحث في القائمة…",
+    find_in_list_button: "بحث في القائمة",
     scope_songs: "أغاني",
     scope_videos: "فيديوهات",
     scope_artists: "فنانون",

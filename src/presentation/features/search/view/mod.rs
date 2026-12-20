@@ -158,7 +158,7 @@ pub(crate) fn view_search_history(
             text(player.strings.no_recent_searches)
                 .style(fg_secondary())
                 .width(Length::Fill)
-                .align_x(player.strings.direction.align()),
+                .align_x(dir.align()),
         )
         .padding([theme::SPACING_XS, theme::SPACING_MD])
         .into()
@@ -174,7 +174,7 @@ pub(crate) fn view_search_history(
                     dir.row(
                         [
                             Button::new(
-                                player.strings.direction.leading(
+                                dir.leading(
                                     dir.row(
                                         [
                                             icons::icon(icons::SEARCH_ICON, theme::ICON_SIZE_SM)

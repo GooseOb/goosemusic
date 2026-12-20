@@ -164,6 +164,10 @@ pub enum Message {
     ImportRemovePattern(usize),
     ImportSelectFiles,
 
+    /// Open the in-list search for a specific list. The keyboard shortcut
+    /// infers the list from the hovered track; buttons (which own no hovered
+    /// row) name it directly.
+    OpenTrackListSearch(PaneId),
     TrackListSearchInput(String),
     TrackListSearchNext,
     TrackListSearchPrev,
@@ -350,6 +354,9 @@ impl Message {
             Message::Scrolled(ScrollTarget::Tracks(pane), _) => {
                 is_main_pane(*pane).then_some(*pane)
             }
+            // Same guard as the track scrollable: the queue's in-list search is
+            // global (its virtual id is not a real pane), so report no pane.
+            Message::OpenTrackListSearch(pane) => is_main_pane(*pane).then_some(*pane),
             Message::DragPress(interaction::Pressed::Track(pos))
             | Message::TrackRightClicked(pos, _)
             | Message::PlayTrackAt(pos)
@@ -445,6 +452,7 @@ mod tests {
             Message::OpenTranslateDialog(pane),
             Message::NavigateTo(pane, ViewData::default()),
             Message::SaveBrowseAsPlaylist(pane),
+            Message::OpenTrackListSearch(pane),
             Message::NavigateBack(pane),
             Message::NavigateForward(pane),
             Message::SplitHorizontal(pane),
@@ -509,6 +517,7 @@ mod tests {
             None
         );
         assert_eq!(scrolled(ScrollTarget::Tracks(QUEUE_PANE_ID)).pane(), None);
+        assert_eq!(Message::OpenTrackListSearch(QUEUE_PANE_ID).pane(), None);
         assert_eq!(Message::Tick.pane(), None);
         // The sidebar's library list is not pane-scoped either.
         assert_eq!(scrolled(ScrollTarget::Library).pane(), None);

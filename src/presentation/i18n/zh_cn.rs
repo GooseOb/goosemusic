@@ -217,6 +217,7 @@ pub const STRINGS: Strings = Strings {
     cap_server_playlists: "服务器播放列表",
 
     find_in_list: "在列表中查找…",
+    find_in_list_button: "在列表中查找",
     scope_songs: "歌曲",
     scope_videos: "视频",
     scope_artists: "艺术家",

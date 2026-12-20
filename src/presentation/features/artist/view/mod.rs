@@ -186,7 +186,6 @@ fn header<'a>(
             .into()
     }));
 
-    let dir = player.strings.direction;
     dir.row(
         [
             image,
@@ -196,7 +195,7 @@ fn header<'a>(
                 .height(Length::Fill)
                 .into(),
             Column::with_children(actions)
-                .align_x(player.strings.direction.end_align())
+                .align_x(dir.end_align())
                 .into(),
         ]
         .into_iter(),

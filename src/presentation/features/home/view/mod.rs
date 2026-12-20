@@ -38,10 +38,11 @@ const CONTINUE_IMAGE_SIZE: f32 = 56.0;
 const QUICK_PICK_ROWS: usize = 8;
 
 pub(crate) fn view_home(player: &MusicPlayer, pane: PaneId) -> Element<'_, Message, AppTheme> {
-    let dir = player.strings.direction;
+    let tr = player.strings;
+    let dir = tr.direction;
     let view = player.view_data_in(pane);
     let ViewKind::Home(home) = &view.kind else {
-        return text(player.strings.nothing_here).into();
+        return text(tr.nothing_here).into();
     };
 
     let quick_tracks = match &view.content {
@@ -50,12 +51,8 @@ pub(crate) fn view_home(player: &MusicPlayer, pane: PaneId) -> Element<'_, Messa
     };
     let quick_title = quick_tracks.map(|_| {
         let label = match home.quick_picks_provider {
-            Some(provider) => Cow::Owned(home_titles::titled(
-                player.strings,
-                player.strings.quick_picks,
-                provider,
-            )),
-            None => Cow::Borrowed(player.strings.quick_picks),
+            Some(provider) => Cow::Owned(home_titles::titled(tr, tr.quick_picks, provider)),
+            None => Cow::Borrowed(tr.quick_picks),
         };
         section_title(dir, label)
     });
@@ -72,7 +69,7 @@ pub(crate) fn view_home(player: &MusicPlayer, pane: PaneId) -> Element<'_, Messa
     });
     let loading =
         (quick_tracks.is_none() && matches!(view.content, LoadState::Loading) && home.is_loading())
-            .then(|| crate::presentation::ui::widgets::loading_state(player.strings.loading));
+            .then(|| crate::presentation::ui::widgets::loading_state(tr.loading));
 
     let mut block: Option<ProviderId> = None;
     let sections = home.sections.iter().flat_map(|section| {

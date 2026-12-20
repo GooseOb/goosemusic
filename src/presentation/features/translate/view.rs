@@ -22,13 +22,14 @@ pub(crate) fn view_translate_dialog<'a>(
     dialog: &'a crate::presentation::model::TranslateDialog,
 ) -> Element<'a, Message, AppTheme> {
     let tr = player.strings;
+    let dir = tr.direction;
     let translating = player.translation_in_flight(dialog.pane);
     let language = selectable_input(
         &dialog.language,
         text_input(tr.translate_language_lbl, &dialog.language)
             .on_input(Message::TranslateLanguageChanged)
             .on_submit(Message::TranslateLanguageSubmit)
-            .align_x(tr.direction.align())
+            .align_x(dir.align())
             .padding(theme::SPACING_SM),
     );
     let prompt = iced::widget::text_editor(&dialog.prompt)
@@ -40,7 +41,7 @@ pub(crate) fn view_translate_dialog<'a>(
     let cancel_btn = dialog_button(tr.cancel);
     let button_row = if translating {
         dialog_button_row(
-            tr.direction,
+            dir,
             [
                 cancel_btn.on_press(Message::TranslateCancel).into(),
                 dialog_button(tr.translate_hide)
@@ -52,7 +53,7 @@ pub(crate) fn view_translate_dialog<'a>(
         )
     } else {
         dialog_button_row(
-            tr.direction,
+            dir,
             [
                 cancel_btn.on_press(Message::CloseDialog).into(),
                 dialog_button(tr.translate_reset)
@@ -83,8 +84,7 @@ pub(crate) fn view_translate_dialog<'a>(
     .chain([button_row.into()]);
 
     view_dialog(
-        tr.direction
-            .column(children)
+        dir.column(children)
             .spacing(theme::SPACING_MD)
             .padding(theme::SPACING_MD)
             .width(theme::DIALOG_WIDTH_LG)

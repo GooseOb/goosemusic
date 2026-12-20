@@ -64,7 +64,8 @@ pub(crate) fn view_sidebar(player: &MusicPlayer) -> Element<'_, Message, AppThem
     let can_back = player.can_navigate_back(focused);
     let can_forward = player.can_navigate_forward(focused);
 
-    let dir = player.strings.direction;
+    let tr = player.strings;
+    let dir = tr.direction;
     let (back_icon, forward_icon) = dir.mirrored_pair(icons::BACK_ICON, icons::FORWARD_ICON);
     let nav_buttons = dir
         .row(
@@ -84,25 +85,20 @@ pub(crate) fn view_sidebar(player: &MusicPlayer) -> Element<'_, Message, AppThem
         .padding([theme::SPACING_MD, theme::SPACING_XL]);
 
     let nav_items = [
-        sidebar_nav_item(player.strings.home, ViewData::new_home(), player, None),
+        sidebar_nav_item(tr.home, ViewData::new_home(), player, None),
         sidebar_nav_item(
-            player.strings.downloads,
+            tr.downloads,
             ViewData::new_downloads(Vec::new()),
             player,
             Some(player.download_registry.len()),
         ),
         sidebar_nav_item(
-            player.strings.trashbin,
+            tr.trashbin,
             ViewData::new_trashbin(),
             player,
             Some(player.trashbin.len()),
         ),
-        sidebar_nav_item(
-            player.strings.settings,
-            ViewData::new_settings(),
-            player,
-            None,
-        ),
+        sidebar_nav_item(tr.settings, ViewData::new_settings(), player, None),
     ];
 
     let current_playlist_index = match &focused_pane.view_data().kind {
@@ -151,7 +147,7 @@ pub(crate) fn view_sidebar(player: &MusicPlayer) -> Element<'_, Message, AppThem
         })
         .peekable();
     let library_section: Element<'_, Message, AppTheme> = if player.library.items.is_empty() {
-        library_collapsed(player.strings.direction, player.strings.nothing_saved_yet)
+        library_collapsed(dir, tr.nothing_saved_yet)
     } else if player.session.library_expanded {
         scrollable(Column::with_children(library_items).spacing(theme::SPACING_XS))
             .id(LIBRARY_LIST_ID)
@@ -161,10 +157,7 @@ pub(crate) fn view_sidebar(player: &MusicPlayer) -> Element<'_, Message, AppThem
             .height(Length::Fill)
             .into()
     } else {
-        library_collapsed(
-            player.strings.direction,
-            (player.strings.n_saved)(player.library.items.len()),
-        )
+        library_collapsed(dir, (tr.n_saved)(player.library.items.len()))
     };
 
     let library_header = Button::new(
@@ -173,7 +166,7 @@ pub(crate) fn view_sidebar(player: &MusicPlayer) -> Element<'_, Message, AppThem
                 icons::icon(icons::BOOKMARK_ICON, theme::ICON_SIZE_LG)
                     .style(icon_style_fg_muted())
                     .into(),
-                text(player.strings.library).into(),
+                text(tr.library).into(),
                 dir.trailing(
                     icons::icon(
                         if player.session.library_expanded {
@@ -202,13 +195,10 @@ pub(crate) fn view_sidebar(player: &MusicPlayer) -> Element<'_, Message, AppThem
             [
                 selectable_input(
                     &player.playlist_create_name,
-                    text_input(
-                        player.strings.new_playlist_name,
-                        &player.playlist_create_name,
-                    )
-                    .on_input(Message::NewPlaylistNameChanged)
-                    .align_x(dir.align())
-                    .padding(theme::SPACING_SM),
+                    text_input(tr.new_playlist_name, &player.playlist_create_name)
+                        .on_input(Message::NewPlaylistNameChanged)
+                        .align_x(dir.align())
+                        .padding(theme::SPACING_SM),
                 ),
                 Button::new(
                     icons::icon(icons::ADD_ICON, theme::ICON_SIZE_SM).style(icon_style_primary()),
@@ -232,9 +222,7 @@ pub(crate) fn view_sidebar(player: &MusicPlayer) -> Element<'_, Message, AppThem
                         icons::icon(icons::FOLDER_ICON, theme::ICON_SIZE_MD)
                             .style(icon_style_fg_secondary())
                             .into(),
-                        text(player.strings.import_playlist)
-                            .style(fg_secondary())
-                            .into(),
+                        text(tr.import_playlist).style(fg_secondary()).into(),
                     ]
                     .into_iter(),
                 )

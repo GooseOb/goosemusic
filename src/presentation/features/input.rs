@@ -694,16 +694,26 @@ impl MusicPlayer {
         let Some(pos) = self.drag.hovered_track() else {
             return Task::none();
         };
-        let pane = pos.pane;
+        self.open_track_list_search_at(pos.pane, pos.index)
+    }
+
+    /// The button-driven counterpart: a button owns no hovered row, so the
+    /// target list is named explicitly and the anchor comes from the list's
+    /// recalled focus (its first row when nothing was focused yet).
+    pub(crate) fn open_track_list_search_in(&mut self, pane: PaneId) -> Task<Message> {
+        let from = self.drag.recall_focus(pane).max(pane_first_index(pane));
+        self.open_track_list_search_at(pane, from)
+    }
+
+    fn open_track_list_search_at(&mut self, pane: PaneId, from: usize) -> Task<Message> {
         let matches: Vec<usize> = (0..self.track_count_in(pane)).collect();
         self.track_list_search = Some(TrackListSearch {
             pane,
             query: String::new(),
             matches,
         });
-        // Anchor the hovered track to the closest match so there is a current
-        // occurrence immediately (and scroll it into view).
-        let from = pos.index;
+        // Anchor to the closest match so there is a current occurrence
+        // immediately (and scroll it into view).
         let anchored = self.closest_match(from).unwrap_or(from);
         Task::batch([
             self.move_hovered(TrackPos::new(anchored, pane)),
@@ -927,6 +937,29 @@ mod tests {
         let _ = p.handle_track_list_search_input("India".into());
 
         assert_eq!(p.track_list_search.as_ref().unwrap().matches, [5]);
+    }
+
+    #[test]
+    fn opening_list_search_from_a_button_uses_the_named_pane_and_anchor() {
+        let mut p = player();
+
+        let pane = p.session.focused;
+        let _ = p.open_track_list_search_in(pane);
+        assert_eq!(p.track_list_search.as_ref().unwrap().pane, pane);
+        assert_eq!(p.drag.hovered_track(), Some(TrackPos::new(0, pane)));
+
+        p.session.show_queue = true;
+        p.session.queue.tracks = vec![track("q0"), track("q1"), track("q2")];
+        let _ = p.open_track_list_search_in(QUEUE_PANE_ID);
+        let search = p.track_list_search.as_ref().unwrap();
+        assert_eq!(search.pane, QUEUE_PANE_ID);
+        assert_eq!(search.matches, [0, 1, 2]);
+        // The now-playing row renders outside the scrollable, so the queue's
+        // first searchable row is 1, not 0.
+        assert_eq!(
+            p.drag.hovered_track(),
+            Some(TrackPos::new(1, QUEUE_PANE_ID))
+        );
     }
 
     #[test]

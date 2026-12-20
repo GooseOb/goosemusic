@@ -19,7 +19,8 @@ pub(super) fn view_custom_editor<'a>(
     pane: PaneId,
     data: &'a LyricsData,
 ) -> Element<'a, Message, AppTheme> {
-    let dir = player.strings.direction;
+    let tr = player.strings;
+    let dir = tr.direction;
     let editor = iced::widget::text_editor(&data.state.edit_content)
         .on_action(move |a| Message::CustomLyricsEditorAction(pane, a))
         .style(|theme: &AppTheme, _| {
@@ -35,16 +36,15 @@ pub(super) fn view_custom_editor<'a>(
         .padding(theme::SPACING_LG)
         .height(Length::Fill);
 
-    let save_btn = dialog_button(player.strings.save)
+    let save_btn = dialog_button(tr.save)
         .style(button_style_primary())
         .on_press(Message::SaveCustomLyrics(pane));
 
-    let cancel_btn =
-        dialog_button(player.strings.cancel).on_press(Message::CancelCustomLyricsEdit(pane));
+    let cancel_btn = dialog_button(tr.cancel).on_press(Message::CancelCustomLyricsEdit(pane));
 
     let buttons = [cancel_btn.into(), save_btn.into()].into_iter().chain(
         data.state.editing_custom_name.is_some().then(|| {
-            dialog_button(player.strings.delete)
+            dialog_button(tr.delete)
                 .style(button_style_danger())
                 .on_press(Message::DeleteCustomLyrics(pane))
                 .into()
@@ -54,14 +54,14 @@ pub(super) fn view_custom_editor<'a>(
     dir.column([
         Container::new(selectable_input(
             &data.state.edit_name,
-            iced::widget::text_input(player.strings.lyrics_name, &data.state.edit_name)
+            iced::widget::text_input(tr.lyrics_name, &data.state.edit_name)
                 .on_input(move |s| Message::CustomLyricsNameChanged(pane, s))
                 .align_x(dir.align())
                 .padding([theme::SPACING_SM, theme::SPACING_MD]),
         ))
         .padding([0.0, theme::SPACING_XS])
         .into(),
-        text(player.strings.lyrics_editor_hint)
+        text(tr.lyrics_editor_hint)
             .size(theme::TEXT_SIZE_SM)
             .style(fg_secondary())
             .into(),

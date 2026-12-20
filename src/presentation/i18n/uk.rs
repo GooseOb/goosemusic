@@ -208,6 +208,7 @@ pub const STRINGS: Strings = Strings {
     cap_server_playlists: "Плейлисти сервера",
 
     find_in_list: "Знайти у списку…",
+    find_in_list_button: "Знайти у списку",
     scope_songs: "Треки",
     scope_videos: "Відео",
     scope_artists: "Виконавці",
