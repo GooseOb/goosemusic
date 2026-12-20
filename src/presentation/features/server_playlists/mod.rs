@@ -95,8 +95,7 @@ impl MusicPlayer {
     pub fn server_playlist_name(&self, target: &ServerPlaylistId) -> String {
         self.server_playlists
             .get(target)
-            .map(|entry| entry.name.clone())
-            .unwrap_or_default()
+            .map_or_default(|entry| entry.name.clone())
     }
 
     /// A server-playlist row as a card, so dragging it onto the local
@@ -194,8 +193,7 @@ impl MusicPlayer {
         let thumbnail = self
             .server_playlists
             .get(&target)
-            .map(|entry| entry.thumbnail.clone())
-            .unwrap_or_default();
+            .map_or_default(|entry| entry.thumbnail.clone());
         let kind = ViewKind::PlaylistView(crate::presentation::model::view_data::PlaylistRef {
             id: target.id,
             name: name.to_string(),

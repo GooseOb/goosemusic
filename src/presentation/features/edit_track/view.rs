@@ -90,11 +90,7 @@ fn provider_row<'a>(
 
     let body: Element<'a, Message, AppTheme> = match pt {
         Some(pt) => {
-            let album: &str = pt
-                .album
-                .as_ref()
-                .map(|a| a.name.as_str())
-                .unwrap_or_default();
+            let album: &str = pt.album.as_ref().map_or_default(|a| a.name.as_str());
 
             dir.column([
                 disabled_text_input_row(player.strings.direction, player.strings.lbl_id, &pt.id),

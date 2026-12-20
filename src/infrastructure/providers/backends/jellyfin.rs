@@ -191,10 +191,9 @@ fn authenticate(config: &CustomProvider) -> Result<Session> {
 fn session(config: &CustomProvider) -> Result<Session> {
     static SESSIONS: OnceLock<Mutex<HashMap<u64, CachedSession>>> = OnceLock::new();
     let cache = SESSIONS.get_or_init(|| Mutex::new(HashMap::new()));
-    let signature = config
-        .http()
-        .map(|http| format!("{}\0{}\0{}", http.server_url, http.username, http.password))
-        .unwrap_or_default();
+    let signature = config.http().map_or_default(|http| {
+        format!("{}\0{}\0{}", http.server_url, http.username, http.password)
+    });
     if let Ok(cache) = cache.lock() {
         if let Some(cached) = cache.get(&config.id) {
             if cached.signature == signature {
@@ -515,8 +514,7 @@ fn artist_card(
         item.name.clone(),
         item.album_count
             .filter(|count| *count > 0)
-            .map(|count| format!("{count} albums"))
-            .unwrap_or_default(),
+            .map_or_default(|count| format!("{count} albums")),
         own_image(config, session, item),
         "",
     )
@@ -632,8 +630,7 @@ fn playlist_card(
         item.name.clone(),
         item.child_count
             .filter(|count| *count > 0)
-            .map(|count| format!("{count} songs"))
-            .unwrap_or_default(),
+            .map_or_default(|count| format!("{count} songs")),
         own_image(config, session, item),
         "",
     )
@@ -709,8 +706,7 @@ fn first_track_image(
     Ok(result
         .items
         .first()
-        .map(|item| image_url(config, session, item))
-        .unwrap_or_default())
+        .map_or_default(|item| image_url(config, session, item)))
 }
 
 /// Search songs, artists, albums or playlists. A blank query browses recent
@@ -849,8 +845,7 @@ pub fn browse(
                 badge: "Album".to_string(),
                 date: details
                     .production_year
-                    .map(|year| year.to_string())
-                    .unwrap_or_default(),
+                    .map_or_default(|year| year.to_string()),
                 thumbnail: own_image(&config, &session, &details),
             };
             Ok((
@@ -1296,9 +1291,7 @@ pub fn fetch_artist_page(
                     item.id.clone(),
                     item.name.clone(),
                     "Album",
-                    item.production_year
-                        .map(|year| year.to_string())
-                        .unwrap_or_default(),
+                    item.production_year.map_or_default(|year| year.to_string()),
                     own_image(&config, &session, item),
                     "",
                 )

@@ -70,7 +70,7 @@ Pick a language from the in-app **Settings** view. To add one, copy `src/i18n/en
 
 **Prerequisites**
 
-- **Rust** (stable, edition 2021)
+- **Rust** 1.100+ (stable, edition 2021); a nightly toolchain is needed for `scripts/verify.sh` formatting
 - **yt-dlp** — YouTube audio streaming, downloads, and search pagination
 - **D-Bus** session bus (Linux) — for MPRIS
 - Network access — streaming/downloading non-cached tracks and lyrics from [LRCLib](https://lrclib.net), [Genius](https://genius.com), and [NetEase Cloud Music](https://music.163.com) (no keys)

@@ -209,8 +209,7 @@ fn chart_track(track: &serde_json::Value) -> Option<Track> {
     let thumbnail = track
         .get("artwork_url")
         .and_then(|s| s.as_str())
-        .map(|s| s.replace("-large", "-t300x300"))
-        .unwrap_or_default();
+        .map_or_default(|s| s.replace("-large", "-t300x300"));
     let plays = track
         .get("playback_count")
         .and_then(serde_json::Value::as_u64)

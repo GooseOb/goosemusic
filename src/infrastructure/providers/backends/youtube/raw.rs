@@ -16,12 +16,11 @@ pub(super) fn text_value(value: &Value) -> String {
     value
         .get("runs")
         .and_then(Value::as_array)
-        .map(|runs| {
+        .map_or_default(|runs| {
             runs.iter()
                 .filter_map(|run| run.get("text").and_then(Value::as_str))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 pub(super) fn flex_text(row: &Value, index: usize) -> Option<&Value> {
@@ -32,7 +31,7 @@ pub(super) fn flex_text(row: &Value, index: usize) -> Option<&Value> {
 }
 
 pub(super) fn flex_text_value(row: &Value, index: usize) -> String {
-    flex_text(row, index).map(text_value).unwrap_or_default()
+    flex_text(row, index).map_or_default(text_value)
 }
 
 pub(super) fn views_from_runs(runs: &[Value]) -> u64 {
@@ -357,7 +356,7 @@ pub(super) fn track_from_two_row(
     if !is_video_id(video_id) {
         return None;
     }
-    let title = card.get("title").map(text_value).unwrap_or_default();
+    let title = card.get("title").map_or_default(text_value);
     if title.is_empty() {
         return None;
     }
@@ -394,7 +393,7 @@ pub(super) fn raw_two_row_tracks(value: &Value, fallback_artists: &[MusicArtistR
 }
 
 pub(super) fn normalize_playlist_id(id: &str) -> &str {
-    id.strip_prefix("VL").unwrap_or(id)
+    id.trim_prefix("VL")
 }
 
 pub(super) fn playlist_browse_id(id: &str) -> String {
@@ -408,18 +407,17 @@ pub(super) fn two_row_card(card: &Value) -> Option<CardData> {
         return None;
     }
     let kind = browse_kind(raw_id, browse_page_type(browse))?;
-    let title = card.get("title").map(text_value).unwrap_or_default();
+    let title = card.get("title").map_or_default(text_value);
     if title.is_empty() {
         return None;
     }
-    let subtitle = card.get("subtitle").map(text_value).unwrap_or_default();
+    let subtitle = card.get("subtitle").map_or_default(text_value);
     let subtitle = match kind {
         LibraryKind::Album => {
             let artist_names: Vec<String> = card
                 .pointer("/subtitle/runs")
                 .and_then(Value::as_array)
-                .map(|runs| artists_from_runs(runs))
-                .unwrap_or_default()
+                .map_or_default(|runs| artists_from_runs(runs))
                 .into_iter()
                 .map(|artist| artist.name)
                 .collect();
@@ -459,11 +457,11 @@ pub(super) fn playlist_card_from_artist_shelf(item: &Value) -> Option<CardData> 
         return None;
     }
     let id = normalize_playlist_id(raw_id);
-    let title = item.get("title").map(text_value).unwrap_or_default();
+    let title = item.get("title").map_or_default(text_value);
     if title.is_empty() {
         return None;
     }
-    let subtitle = item.get("subtitle").map(text_value).unwrap_or_default();
+    let subtitle = item.get("subtitle").map_or_default(text_value);
     Some(CardData::new(
         LibraryKind::Playlist,
         ProviderId::YouTube,
@@ -487,8 +485,7 @@ pub(super) fn collect_artist_playlist_cards(value: &Value, out: &mut Vec<CardDat
             if let Some(carousel) = map.get("musicCarouselShelfRenderer") {
                 let title = carousel
                     .pointer("/header/musicCarouselShelfBasicHeaderRenderer/title")
-                    .map(text_value)
-                    .unwrap_or_default()
+                    .map_or_default(text_value)
                     .to_lowercase();
                 if title.contains("playlist") || title.contains("featured on") {
                     if let Some(contents) = carousel.get("contents").and_then(Value::as_array) {
@@ -533,8 +530,7 @@ pub(super) fn raw_chart_artist_cards(value: &Value) -> Vec<CardData> {
             }
             let rank = row
                 .pointer("/customIndexColumn/musicCustomIndexColumnRenderer/text")
-                .map(text_value)
-                .unwrap_or_default();
+                .map_or_default(text_value);
             let subtitle = if rank.is_empty() {
                 flex_text_value(row, 1)
             } else {
@@ -583,8 +579,7 @@ pub(super) fn raw_home_shelves(value: &Value) -> Vec<HomeShelf> {
                 .pointer("/header/musicCarouselShelfBasicHeaderRenderer/title")
                 .or_else(|| shelf.pointer("/header/musicShelfHeaderRenderer/title"))
                 .or_else(|| shelf.get("title"))
-                .map(text_value)
-                .unwrap_or_default();
+                .map_or_default(text_value);
             let mut tracks = Vec::new();
             let mut cards = Vec::new();
             for item in shelf
@@ -623,8 +618,7 @@ pub(super) fn chart_video_playlist_id(value: &Value) -> Option<String> {
         };
         let is_video_chart = shelf
             .pointer("/header/musicCarouselShelfBasicHeaderRenderer/title")
-            .map(text_value)
-            .unwrap_or_default()
+            .map_or_default(text_value)
             .to_lowercase()
             .contains("video chart");
         for card in shelf

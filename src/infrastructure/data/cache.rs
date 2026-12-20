@@ -125,12 +125,11 @@ impl StreamCache {
         let (index, current_total, index_migrated) = std::fs::read_to_string(&index_path)
             .ok()
             .and_then(|s| serde_json::from_str::<CacheIndex>(&s).ok())
-            .map(|idx| {
+            .map_or_default(|idx| {
                 let (remapped, migrated) = migrate_index_keys(idx.entries);
                 let total: u64 = remapped.values().map(|e| e.size_bytes).sum();
                 (CacheIndex { entries: remapped }, total, migrated)
-            })
-            .unwrap_or_default();
+            });
 
         let this = Self {
             max_size_bytes: max_size_mb * 1024 * 1024,

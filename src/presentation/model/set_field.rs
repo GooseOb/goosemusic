@@ -535,7 +535,7 @@ impl SetFieldId {
     }
 
     pub fn options(self, player: &MusicPlayer) -> Vec<SetOption> {
-        self.field().options.map(|f| f(player)).unwrap_or_default()
+        self.field().options.map_or_default(|f| f(player))
     }
 
     pub fn message(self, value: &str, player: &MusicPlayer) -> Option<Message> {

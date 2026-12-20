@@ -6,7 +6,7 @@
 //! once per backend. The agents differ only in their deadline and options;
 //! callers pick the profile that matches how long the response may take.
 
-use std::{io::Read, sync::OnceLock, time::Duration};
+use std::{io::Read, sync::LazyLock, time::Duration};
 
 /// Connect timeout for every agent: a dead host fails fast instead of parking
 /// a background thread.
@@ -38,36 +38,40 @@ fn build(global: Option<Duration>, max_redirects: u32, status_as_error: bool) ->
 /// Agent for API calls and small metadata fetches: providers, lyrics,
 /// thumbnails, checksums and version lookups.
 pub fn agent() -> &'static ureq::Agent {
-    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    AGENT.get_or_init(|| build(Some(Duration::from_secs(30)), 10, true))
+    static AGENT: LazyLock<ureq::Agent> =
+        LazyLock::new(|| build(Some(Duration::from_secs(30)), 10, true));
+    &AGENT
 }
 
 /// Agent for release lookups and asset/object downloads, where a whole binary
 /// or S3 object may legitimately take longer than an API call.
 pub fn download_agent() -> &'static ureq::Agent {
-    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    AGENT.get_or_init(|| build(Some(Duration::from_mins(1)), 10, true))
+    static AGENT: LazyLock<ureq::Agent> =
+        LazyLock::new(|| build(Some(Duration::from_mins(1)), 10, true));
+    &AGENT
 }
 
 /// Like [`download_agent`], but never follows redirects so a `releases/latest`
 /// lookup can read the `Location` header instead of downloading the tag page.
 pub fn redirect_agent() -> &'static ureq::Agent {
-    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    AGENT.get_or_init(|| build(Some(Duration::from_mins(1)), 0, true))
+    static AGENT: LazyLock<ureq::Agent> =
+        LazyLock::new(|| build(Some(Duration::from_mins(1)), 0, true));
+    &AGENT
 }
 
 /// Agent for whole-track streaming: the connect must fail fast, but there is no
 /// overall deadline because the body is read while the track plays.
 pub fn stream_agent() -> &'static ureq::Agent {
-    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    AGENT.get_or_init(|| build(None, 10, true))
+    static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| build(None, 10, true));
+    &AGENT
 }
 
 /// Agent for chat completions: generous timeout, and non-2xx statuses arrive as
 /// `Ok` so the server's error body can be surfaced instead of a bare code.
 pub fn translation_agent() -> &'static ureq::Agent {
-    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    AGENT.get_or_init(|| build(Some(Duration::from_mins(3)), 10, false))
+    static AGENT: LazyLock<ureq::Agent> =
+        LazyLock::new(|| build(Some(Duration::from_mins(3)), 10, false));
+    &AGENT
 }
 
 /// GET `url` with the app `User-Agent` and `Accept`, treating a `404` as "no

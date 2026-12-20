@@ -841,9 +841,7 @@ pub fn invalidate_playlist(provider: ProviderId, id: &str) {
 
 /// The tracks this playlist is cached with, without reaching the bucket.
 pub fn snapshot_tracks(provider: ProviderId, id: &str) -> Vec<Track> {
-    s3_playlists::get(provider, id)
-        .map(|entry| entry.tracks)
-        .unwrap_or_default()
+    s3_playlists::get(provider, id).map_or_default(|entry| entry.tracks)
 }
 
 /// Drop every cached playlist of a deleted bucket.

@@ -578,8 +578,7 @@ impl crate::presentation::model::MusicPlayer {
                     .lyrics_in(pane)
                     .and_then(|data| data.state.displayed_lyrics())
                     .and_then(|lyrics| lyrics.lines.iter().find(|line| line.time == Some(secs)))
-                    .map(|line| line.text.clone())
-                    .unwrap_or_default();
+                    .map_or_default(|line| line.text.clone());
                 let primary = self.publish_primary_selection(text);
                 Task::batch([self.maybe_autoscroll_lyrics(pane), primary])
             }

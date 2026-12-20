@@ -256,7 +256,7 @@ impl Lyrics {
                     description: String::new(),
                 });
             } else if let Some(note) = raw.strip_prefix('#') {
-                let note = note.strip_prefix(' ').unwrap_or(note);
+                let note = note.trim_prefix(' ');
                 if let Some(last) = lines.last_mut() {
                     if !last.description.is_empty() {
                         last.description.push('\n');

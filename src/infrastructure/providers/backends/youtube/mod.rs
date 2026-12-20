@@ -218,19 +218,15 @@ fn album_fallback_artists(album: &innertube_rs::MusicAlbumView) -> Vec<MusicArti
     if !album.artists.is_empty() {
         return album.artists.clone();
     }
-    album
-        .artist
-        .as_deref()
-        .map(|line| {
-            crate::util::split_artist_names(line)
-                .into_iter()
-                .map(|name| MusicArtistRef {
-                    name,
-                    browse_id: None,
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    album.artist.as_deref().map_or_default(|line| {
+        crate::util::split_artist_names(line)
+            .into_iter()
+            .map(|name| MusicArtistRef {
+                name,
+                browse_id: None,
+            })
+            .collect()
+    })
 }
 
 fn clean_home_subtitle(text: &str) -> String {
@@ -362,16 +358,14 @@ fn browse_album(id: &str) -> Result<(Vec<Track>, Option<AlbumMeta>)> {
     };
     let fallback_artists = album_fallback_artists(&album);
     let fallback_thumbnail = album.thumbnail.clone().unwrap_or_default();
-    let raw_tracks = run_innertube(raw_browse(session, album_id))
-        .map(|raw| {
-            raw_rows_tracks(
-                &raw,
-                Some(&album_ref),
-                &fallback_artists,
-                &fallback_thumbnail,
-            )
-        })
-        .unwrap_or_default();
+    let raw_tracks = run_innertube(raw_browse(session, album_id)).map_or_default(|raw| {
+        raw_rows_tracks(
+            &raw,
+            Some(&album_ref),
+            &fallback_artists,
+            &fallback_thumbnail,
+        )
+    });
     let tracks: Vec<Track> = if raw_tracks.is_empty() {
         album
             .tracks
@@ -742,9 +736,7 @@ fn user_channel_page_from(raw: &Value, id: &str) -> Option<ArtistPage> {
     if popular.is_empty() && image.is_empty() {
         return None;
     }
-    let stats = subscribers
-        .map(|subs| vec![("YouTube Subscribers".to_string(), subs)])
-        .unwrap_or_default();
+    let stats = subscribers.map_or_default(|subs| vec![("YouTube Subscribers".to_string(), subs)]);
     Some(ArtistPage {
         header: Some(ArtistHeader {
             image,

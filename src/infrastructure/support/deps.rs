@@ -342,8 +342,7 @@ pub(crate) fn cookie_args() -> Vec<String> {
         .lock()
         .ok()
         .and_then(|guard| guard.clone())
-        .map(|b| vec!["--cookies-from-browser".to_string(), b])
-        .unwrap_or_default()
+        .map_or_default(|b| vec!["--cookies-from-browser".to_string(), b])
 }
 
 /// Runtime availability of the external tools, cached from the last detection

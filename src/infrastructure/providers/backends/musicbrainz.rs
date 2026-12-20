@@ -30,9 +30,8 @@ fn from_mb_recording(rec: &Recording) -> Track {
         name: r.title.clone(),
         id: r.id.clone(),
     });
-    let thumbnail = release
-        .map(|r| format!("https://coverartarchive.org/release/{}/front", r.id))
-        .unwrap_or_default();
+    let thumbnail =
+        release.map_or_default(|r| format!("https://coverartarchive.org/release/{}/front", r.id));
     from_mb_track(rec, album.as_ref(), &thumbnail)
 }
 
@@ -67,7 +66,7 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> (Vec<Track>, Se
                 .limit(limit)
                 .offset(offset)
                 .execute()
-                .map(|r| {
+                .map_or_default(|r| {
                     r.entities
                         .into_iter()
                         .map(|a| {
@@ -82,8 +81,7 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> (Vec<Track>, Se
                             )
                         })
                         .collect()
-                })
-                .unwrap_or_default();
+                });
             (Vec::new(), SearchTab::Artists(cards))
         }
         SearchScope::Albums => {
@@ -91,20 +89,17 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> (Vec<Track>, Se
                 .limit(limit)
                 .offset(offset)
                 .execute()
-                .map(|r| {
+                .map_or_default(|r| {
                     r.entities
                         .into_iter()
                         .map(|rel| {
-                            let subtitle = rel
-                                .artist_credit
-                                .map(|credit| {
-                                    credit
-                                        .iter()
-                                        .map(|a| a.name.clone())
-                                        .collect::<Vec<_>>()
-                                        .join(", ")
-                                })
-                                .unwrap_or_default();
+                            let subtitle = rel.artist_credit.map_or_default(|credit| {
+                                credit
+                                    .iter()
+                                    .map(|a| a.name.clone())
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            });
                             CardData::new(
                                 LibraryKind::Album,
                                 ProviderId::MusicBrainz,
@@ -116,8 +111,7 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> (Vec<Track>, Se
                             )
                         })
                         .collect()
-                })
-                .unwrap_or_default();
+                });
             (Vec::new(), SearchTab::Albums(cards))
         }
         _ => {
@@ -125,13 +119,12 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> (Vec<Track>, Se
                 .limit(limit)
                 .offset(offset)
                 .execute()
-                .map(|r| {
+                .map_or_default(|r| {
                     r.entities
                         .into_iter()
                         .map(|t| from_mb_recording(&t))
                         .collect()
-                })
-                .unwrap_or_default();
+                });
             (tracks, SearchTab::Songs)
         }
     }
@@ -208,8 +201,8 @@ pub fn fetch_artist_page(
         }
     }
     if let Some(span) = &artist.life_span {
-        let begin = span.begin.as_ref().map(|d| d.0.clone()).unwrap_or_default();
-        let end = span.end.as_ref().map(|d| d.0.clone()).unwrap_or_default();
+        let begin = span.begin.as_ref().map_or_default(|d| d.0.clone());
+        let end = span.end.as_ref().map_or_default(|d| d.0.clone());
         if !begin.is_empty() {
             let (label, value) = if end.is_empty() {
                 ("Formed", begin)
@@ -219,15 +212,11 @@ pub fn fetch_artist_page(
             stats.push((label.to_string(), value));
         }
     }
-    let top_tags: Vec<String> = artist
-        .tags
-        .as_ref()
-        .map(|ts| {
-            let mut ts: Vec<&musicbrainz_rs::entity::tag::Tag> = ts.iter().collect();
-            ts.sort_by_key(|t| std::cmp::Reverse(t.count));
-            ts.iter().take(5).map(|t| t.name.clone()).collect()
-        })
-        .unwrap_or_default();
+    let top_tags: Vec<String> = artist.tags.as_ref().map_or_default(|ts| {
+        let mut ts: Vec<&musicbrainz_rs::entity::tag::Tag> = ts.iter().collect();
+        ts.sort_by_key(|t| std::cmp::Reverse(t.count));
+        ts.iter().take(5).map(|t| t.name.clone()).collect()
+    });
     if !top_tags.is_empty() {
         stats.push(("Tags".to_string(), top_tags.join(", ")));
     }
@@ -248,8 +237,7 @@ pub fn fetch_artist_page(
                 },
                 rg.first_release_date
                     .as_ref()
-                    .map(|d| d.0.chars().take(4).collect::<String>())
-                    .unwrap_or_default(),
+                    .map_or_default(|d| d.0.chars().take(4).collect::<String>()),
                 format!("https://coverartarchive.org/release-group/{}/front", rg.id),
                 format!("https://musicbrainz.org/release-group/{}", rg.id),
             )

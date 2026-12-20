@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 cargo +nightly fmt
-cargo clippy
+cargo clippy --all-targets
 cargo test
 scripts/check-docs.sh
 scripts/check-layers.sh

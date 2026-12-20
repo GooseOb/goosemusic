@@ -116,8 +116,7 @@ impl LyricsCache {
     pub fn custom_names(&self, track_key: &str) -> Vec<String> {
         self.custom
             .get(track_key)
-            .map(|list| list.iter().map(|e| e.name.clone()).collect())
-            .unwrap_or_default()
+            .map_or_default(|list| list.iter().map(|e| e.name.clone()).collect())
     }
 
     pub fn get_custom(&self, track_key: &str, name: &str) -> Option<Lyrics> {

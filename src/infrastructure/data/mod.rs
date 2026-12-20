@@ -27,9 +27,9 @@ pub mod trashbin;
 /// The app's platform directories. Falls back to the current directory when
 /// the OS can't provide them (e.g. a stripped-down container).
 fn project_dirs() -> Option<&'static directories::ProjectDirs> {
-    static DIRS: std::sync::OnceLock<Option<directories::ProjectDirs>> = std::sync::OnceLock::new();
-    DIRS.get_or_init(|| directories::ProjectDirs::from("", "", "goosemusic"))
-        .as_ref()
+    static DIRS: std::sync::LazyLock<Option<directories::ProjectDirs>> =
+        std::sync::LazyLock::new(|| directories::ProjectDirs::from("", "", "goosemusic"));
+    DIRS.as_ref()
 }
 
 /// Absolute path to a store's file in the directory its location selects.

@@ -60,10 +60,8 @@ impl MusicPlayer {
                 } else {
                     MediaPlayback::Stopped
                 },
-                title: track.map(|t| t.title.clone()).unwrap_or_default(),
-                artist: track
-                    .map(crate::domain::library::Track::artist_text)
-                    .unwrap_or_default(),
+                title: track.map_or_default(|t| t.title.clone()),
+                artist: track.map_or_default(crate::domain::library::Track::artist_text),
                 duration_secs: self.duration,
                 has_track: track.is_some(),
             };

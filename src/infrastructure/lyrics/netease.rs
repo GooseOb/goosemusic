@@ -100,7 +100,7 @@ fn post_json<T: serde::de::DeserializeOwned>(
 }
 
 fn body_lines(body: Option<LyricBody>) -> Option<Vec<LyricLine>> {
-    let text = body.map(|body| body.lyric).unwrap_or_default();
+    let text = body.map_or_default(|body| body.lyric);
     let lines: Vec<LyricLine> = parse_lrc(&text)
         .into_iter()
         .map(|(time, text)| LyricLine {

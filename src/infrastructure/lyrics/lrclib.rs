@@ -89,8 +89,7 @@ fn record_to_lyrics(rec: LrcLibRecord, provider: LyricsProvider) -> Lyrics {
     let plain = plain.unwrap_or_default();
     let lines = synced
         .as_deref()
-        .map(parse_lrc)
-        .unwrap_or_default()
+        .map_or_default(parse_lrc)
         .into_iter()
         .map(|(time, text)| LyricLine {
             time: Some(time),

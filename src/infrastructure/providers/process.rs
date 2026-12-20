@@ -13,12 +13,11 @@ use anyhow::{Context, Result};
 /// helper thread while polling `try_wait` so a chatty child can't deadlock
 /// on a full pipe (see [`run_command_with_timeout`]).
 pub(crate) fn drain_pipe(pipe: Option<impl Read>) -> Vec<u8> {
-    pipe.map(|mut p| {
+    pipe.map_or_default(|mut p| {
         let mut buf = Vec::new();
         let _ = p.read_to_end(&mut buf);
         buf
     })
-    .unwrap_or_default()
 }
 
 /// Run a child process to completion, killing it when it exceeds `timeout`.
@@ -104,14 +103,14 @@ pub(crate) fn run_command_with_timeout(cmd: &mut Command, timeout: Duration) -> 
 /// [`block_on`], which runs the future on the calling thread, so the workers
 /// only serve `tokio::spawn`ed children (`SoundCloud`'s per-kind fan-out).
 pub(crate) fn shared_runtime() -> &'static tokio::runtime::Runtime {
-    static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
-    RUNTIME.get_or_init(|| {
+    static RUNTIME: std::sync::LazyLock<tokio::runtime::Runtime> = std::sync::LazyLock::new(|| {
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()
             .expect("Failed to build provider runtime")
-    })
+    });
+    &RUNTIME
 }
 
 /// Ceiling for one provider request: the caller thread is parked on it, so a
