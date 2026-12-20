@@ -17,6 +17,15 @@ scripts/verify.sh          # cargo +nightly fmt && cargo clippy && cargo test &&
 scripts/install-hooks.sh   # once per clone: the same checks run on every commit
 ```
 
+After changing `src/presentation/i18n/be.rs`, check the Belarusian orthography
+conversion, using tarask from the npm package taraskevizer or the cargo crate tarask:
+
+```sh
+(cd src/presentation/i18n/ && diff <(tarask -nc -nv --h < be.rs 2>/dev/null) be.rs)
+```
+
+An empty diff means the file already matches the target orthography.
+
 External tools at runtime: `yt-dlp` (stream/download; the app can install and
 update a verified copy itself), D-Bus session bus on Linux for MPRIS
 (Windows/macOS use native media controls).
@@ -24,16 +33,9 @@ update a verified copy itself), D-Bus session bus on Linux for MPRIS
 ## Git
 
 **Do not commit unless explicitly asked.** Leave changes in the working tree and
-report what changed; the user decides when and how it lands. This covers
-`git commit` and anything that implicitly commits (`git merge`, `git rebase`,
-`git stash`, `git checkout` over local edits). Never `push`, amend, or rewrite
-history unprompted. When a commit _is_ requested: one logical change per commit,
-imperative subject under ~72 chars, body explaining **why** when the diff doesn't
-show it. Run `scripts/verify.sh` before handing work back, committed or not.
-
-Versions are bumped with `./bump_version.sh patch|minor|major|vX.Y.Z`, which
-updates `Cargo.toml`/`Cargo.lock` and cuts the `CHANGELOG.md` release section from
-`[Unreleased]` (left empty) plus its compare-link reference.
+report what changed; the user decides when and how it lands. Never `push`, amend,
+or rewrite history unprompted. Run `scripts/verify.sh` before handing work back
+if no commit is prompted.
 
 ## Invariants
 
@@ -85,19 +87,17 @@ updates `Cargo.toml`/`Cargo.lock` and cuts the `CHANGELOG.md` release section fr
 
 ## Where things live
 
-| Area | Start at |
-|---|---|
-| state, panes, view dispatch | `presentation/model/state.rs`, `presentation/model/pane.rs`, `presentation/model/view_data.rs` |
-| messages and background results | `presentation/model/message/`, `presentation/update/dispatch.rs`, `presentation/update/results.rs` |
-| feature handlers | `presentation/features/*`; shared dispatch core in `presentation/update/*` |
-| view | `presentation/features/` (`view.rs`/`view/` per feature), shared widgets in `presentation/ui/widgets/`, dialogs dispatched from `presentation/ui/overlay.rs` |
-| stores and on-disk JSON | `infrastructure/data/*` |
-| provider backends | `infrastructure/providers/backends/*` |
-| playback | `infrastructure/audio/*` |
-| lyrics, translation | `infrastructure/lyrics/*`, `infrastructure/translate.rs` |
-| strings, locales, direction | `presentation/i18n/`, `presentation/ui/direction.rs` |
-| theme, layout constants | `presentation/theme/*` |
-| layers, ports, adapters | `domain/*`, `application/*`, `infrastructure/*`, `presentation/*`; layer rules enforced by `scripts/check-layers.sh` |
+- state, panes, view dispatch: `presentation/model/state.rs`, `presentation/model/pane.rs`, `presentation/model/view_data.rs`
+- messages and background results: `presentation/model/message/`, `presentation/update/dispatch.rs`, `presentation/update/results.rs`
+- feature handlers: `presentation/features/*`; shared dispatch core in `presentation/update/*`
+- view: `presentation/features/` (`view.rs`/`view/` per feature), shared widgets in `presentation/ui/widgets/`, dialogs dispatched from `presentation/ui/overlay.rs`
+- stores and on-disk JSON: `infrastructure/data/*`
+- provider backends: `infrastructure/providers/backends/*`
+- playback: `infrastructure/audio/*`
+- lyrics, translation: `infrastructure/lyrics/*`, `infrastructure/translate.rs`
+- strings, locales, direction: `presentation/i18n/`, `presentation/ui/direction.rs`
+- theme, layout constants: `presentation/theme/*`
+- layers, ports, adapters: `domain/*`, `application/*`, `infrastructure/*`, `presentation/*`; layer rules enforced by `scripts/check-layers.sh`
 
 ## Doc map
 
