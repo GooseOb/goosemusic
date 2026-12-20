@@ -81,7 +81,7 @@ pub(super) fn capability_summary(
 pub(super) fn providers_section(
     player: &MusicPlayer,
 ) -> impl IntoIterator<Item = Element<'_, Message, AppTheme>> {
-    let tr = &player.strings;
+    let tr = player.strings;
     let dir = tr.direction;
     let builtin = dir
         .column(

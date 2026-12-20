@@ -10,8 +10,7 @@ use crate::{
     infrastructure::support::deps::DepKind,
     presentation::{
         model::{dependency_dialog::dep_desc, Message, MusicPlayer},
-        theme,
-        theme::AppTheme,
+        theme::{self, AppTheme},
         ui::{
             overlay::view_dialog,
             styles::{button_style_primary, fg_accent, fg_secondary},
@@ -109,7 +108,7 @@ fn dep_checkbox_row<'a>(
     dialog: &'a crate::presentation::model::DependencyDialog,
     kind: DepKind,
 ) -> Element<'a, Message, AppTheme> {
-    let tr = &player.strings;
+    let tr = player.strings;
     let checked = dialog.selected.contains(&kind);
     let op = player.dep_ops.get(&kind);
 
@@ -133,15 +132,18 @@ fn dep_checkbox_row<'a>(
             .into()
     });
 
-    let rows = [
-        header.into(),
-        text(dep_desc(tr, kind)).style(fg_secondary()).into(),
-    ];
-    let status: Option<Element<'a, Message, AppTheme>> =
-        op.and_then(|o| dep_status_text(&o.status, tr));
+    let status = op.and_then(|o| dep_status_text(&o.status, tr));
 
     tr.direction
-        .column(rows.into_iter().chain(version).chain(status))
+        .column(
+            [
+                header.into(),
+                text(dep_desc(tr, kind)).style(fg_secondary()).into(),
+            ]
+            .into_iter()
+            .chain(version)
+            .chain(status),
+        )
         .spacing(theme::SPACING_XS)
         .into()
 }

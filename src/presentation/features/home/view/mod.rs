@@ -151,15 +151,12 @@ pub(super) fn section_title<'a>(
     label: impl text::IntoFragment<'a>,
 ) -> Element<'a, Message, AppTheme> {
     Container::new(
-        dir.row(
-            [text(label)
-                .size(theme::TEXT_SIZE_LG)
-                .width(Length::Fill)
-                .into()]
-            .into_iter(),
-        )
-        .padding([theme::SPACING_SM, theme::SPACING_XL]),
+        text(label)
+            .size(theme::TEXT_SIZE_LG)
+            .width(Length::Fill)
+            .align_x(dir.align()),
     )
+    .padding([theme::SPACING_SM, theme::SPACING_XL])
     .width(Length::Fill)
     .into()
 }

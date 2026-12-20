@@ -24,7 +24,7 @@ use crate::{
 pub(super) fn updates_section(
     player: &MusicPlayer,
 ) -> impl IntoIterator<Item = Element<'_, Message, AppTheme>> {
-    let tr = &player.strings;
+    let tr = player.strings;
     let check_on_startup = checkbox(player.config.check_updates_on_startup)
         .label(tr.check_updates_on_startup_lbl)
         .on_toggle(|b| Message::SettingsChanged(SettingsChange::CheckUpdatesOnStartup(b)))

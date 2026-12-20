@@ -17,7 +17,7 @@ auto-generated compare link below it.
 ### Fixed
 
 - Reduced latency between playback start, end, error and the UI reflecting it.
-- Scroll no longer resets after closing tracklist search.
+- Scroll no longer resets after closing tracklist search or splitting.
 
 ## Changed
 

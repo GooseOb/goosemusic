@@ -8,9 +8,11 @@ use super::content::view_main_content;
 use crate::presentation::{
     icons,
     model::{pane::PaneId, Message, MusicPlayer},
-    theme,
-    theme::{AppTheme, Palette},
-    ui::styles::{button_style_nav, fg_secondary, icon_color},
+    theme::{self, AppTheme, Palette},
+    ui::{
+        styles::{button_style_nav, fg_secondary, icon_color},
+        widgets::or_space,
+    },
 };
 
 pub(crate) fn view_split_tree<'a>(
@@ -56,12 +58,10 @@ pub(crate) fn view_split_tree<'a>(
 fn view_pane(player: &MusicPlayer, pane: PaneId) -> Element<'_, Message, AppTheme> {
     let multi = player.session.root.leaf_count() > 1;
     let focused = multi && player.session.focused == pane;
-    let body = Column::with_children(
-        multi
-            .then(|| view_pane_header(player, pane))
-            .into_iter()
-            .chain([view_main_content(player, pane)]),
-    );
+    let body = Column::with_children([
+        or_space(multi.then(|| view_pane_header(player, pane))),
+        view_main_content(player, pane),
+    ]);
     let mut content = MouseArea::new(body);
     if player.session.focused != pane {
         content = content.on_press(Message::FocusPane(pane));

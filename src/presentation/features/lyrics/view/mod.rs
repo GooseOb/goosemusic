@@ -15,11 +15,10 @@ use crate::{
     infrastructure::{lyrics::LyricsProvider, support::load_state::LoadState},
     presentation::{
         model::{pane::PaneId, LyricsData, LyricsViewMode, Message, MusicPlayer},
-        theme,
-        theme::AppTheme,
+        theme::{self, AppTheme},
         ui::{
             styles::bg_secondary,
-            widgets::{corner_radius, dialog_button, empty_state, loading_state},
+            widgets::{corner_radius, dialog_button, empty_state, loading_state, or_space},
         },
     },
 };
@@ -95,16 +94,18 @@ pub(crate) fn view_lyrics<'a>(
         None => Container::new(body).height(Length::Fill).into(),
     };
 
-    let children = std::iter::once(body)
-        .chain(note_visible.then(|| view_note_block(pane, data)))
-        .chain(
+    Column::with_children([
+        body,
+        or_space(note_visible.then(|| view_note_block(pane, data))),
+        or_space(
             view_translation_row(player, pane, data)
                 .map(|row| Container::new(row).style(bg_secondary()).into()),
-        )
-        .chain([Container::new(view_bottom_controls(player, pane, data))
+        ),
+        Container::new(view_bottom_controls(player, pane, data))
             .style(bg_secondary())
-            .into()]);
-    Column::with_children(children).into()
+            .into(),
+    ])
+    .into()
 }
 
 fn view_note_block(pane: PaneId, data: &LyricsData) -> Element<'_, Message, AppTheme> {

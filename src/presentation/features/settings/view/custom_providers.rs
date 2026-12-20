@@ -26,7 +26,7 @@ use crate::{
 };
 
 pub(super) fn custom_providers_section(player: &MusicPlayer) -> Element<'_, Message, AppTheme> {
-    let tr = &player.strings;
+    let tr = player.strings;
     let dir = tr.direction;
     let children = player
         .custom_providers
@@ -93,7 +93,7 @@ fn custom_provider_form<'a>(
     player: &'a MusicPlayer,
     form: &'a CustomProviderForm,
 ) -> Element<'a, Message, AppTheme> {
-    let tr = &player.strings;
+    let tr = player.strings;
     let dir = tr.direction;
     let title = if form.id.is_some() {
         tr.ctx_edit
@@ -171,7 +171,7 @@ fn custom_provider_fields<'a>(
     player: &'a MusicPlayer,
     form: &'a CustomProviderForm,
 ) -> Vec<Element<'a, Message, AppTheme>> {
-    let tr = &player.strings;
+    let tr = player.strings;
     let dir = tr.direction;
     let name = text_input_row(
         dir,
