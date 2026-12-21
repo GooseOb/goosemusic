@@ -103,7 +103,9 @@ pane. `handle_navigate_to(pane, data)` truncates at `pos + 1`, installs the targ
 active entry is also the `now_playing_from` snapshot, so starting a track only
 bumps a refcount. Each entry keeps its main track-list offset in `ViewData.scroll`, written by the
 live `Scrolled` message (and by the capture pass for programmatic `scroll_to`);
-`after_nav_change` restores it with `scroll_to` on Back/Forward.
+`after_nav_change` restores it with `scroll_to` on Back/Forward. Installing a
+view installs that entry's own offset, so a fresh view starts at the top instead
+of inheriting the outgoing one through the pane's stable widget id.
 
 ## Drag and drop
 

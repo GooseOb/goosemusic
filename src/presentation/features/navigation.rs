@@ -41,14 +41,23 @@ impl MusicPlayer {
         }
     }
 
+    /// Install the active entry's own track-list offset. A fresh view carries
+    /// zero, so this also stops a new view from inheriting the outgoing view's
+    /// offset — iced keeps scrollable state across navigation because the id
+    /// is stable per pane.
+    fn restore_track_scroll(&self, pane: PaneId) -> Task<Message> {
+        let y = self.view_data_in(pane).scroll;
+        iced::widget::operation::scroll_to::<Message>(
+            track_list_id(pane),
+            iced::widget::operation::AbsoluteOffset { x: 0.0, y },
+        )
+    }
+
     /// Run the side effects that follow the current history entry changing.
     /// The entry already lives at `nav_history[nav_history_pos]`, so nothing
     /// has to be copied back into the pane.
     pub(super) fn after_nav_change(&mut self, pane: PaneId) -> Task<Message> {
         let lyrics_task = self.enter_lyrics_view(pane);
-        // Scroll position is stored relative to the main track_list scrollable.
-        // (Queue view uses a different Id and is not navigated via history.)
-        let y = self.view_data_in(pane).scroll;
         if matches!(&self.view_data_in(pane).kind, ViewKind::Home(_)) {
             self.bounds.forget_home_rails(pane);
         }
@@ -58,12 +67,9 @@ impl MusicPlayer {
         self.sync_downloads_view(pane);
         let home_task = self.start_home(pane, false);
 
-        iced::widget::operation::scroll_to::<Message>(
-            track_list_id(pane),
-            iced::widget::operation::AbsoluteOffset { x: 0.0, y },
-        )
-        .chain(home_task)
-        .chain(lyrics_task)
+        self.restore_track_scroll(pane)
+            .chain(home_task)
+            .chain(lyrics_task)
     }
 
     pub(super) fn sync_downloads_view(&mut self, pane: PaneId) {
@@ -100,7 +106,9 @@ impl MusicPlayer {
         }
         p.nav_history_pos = p.nav_history.len() - 1;
         let lyrics_task = self.enter_lyrics_view(pane);
-        self.capture_bounds_task().chain(lyrics_task)
+        self.restore_track_scroll(pane)
+            .chain(self.capture_bounds_task())
+            .chain(lyrics_task)
     }
 
     pub fn handle_navigate_to(&mut self, pane: PaneId, data: ViewData) -> Task<Message> {

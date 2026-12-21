@@ -17,6 +17,7 @@ auto-generated compare link below it.
 ### Fixed
 
 - Track-list scroll position is restored when navigating.
+- Opening another playlist no longer keeps scroll position from the previous one.
 
 ## [1.9.0] - 2026-12-20
 
