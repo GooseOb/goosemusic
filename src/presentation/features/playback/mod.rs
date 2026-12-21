@@ -18,6 +18,7 @@ use crate::{
             QUEUE_PANE_ID, RECENT_PANE_ID,
         },
     },
+    util::{remap_reinserted_indices, remap_removed_indices},
 };
 
 /// Where an edited track also has to be written back: the copy inside a local
@@ -495,12 +496,20 @@ impl MusicPlayer {
 
     pub fn next_track(&mut self) {
         self.finish_listen(PlayEndReason::Skipped);
+        let before = self.session.queue.tracks.len();
         self.session
             .queue
             .advance_after_play(self.config.max_recently_played);
         self.session
             .queue
             .skip_while(|track| self.trashbin.contains(track));
+        let removed = before - self.session.queue.tracks.len();
+        if removed > 0 {
+            remap_removed_indices(
+                &mut self.queue_selected_indices,
+                &(0..removed).collect::<Vec<_>>(),
+            );
+        }
 
         if let Some(t) = self.session.queue.current() {
             self.track_loading = true;
@@ -521,6 +530,7 @@ impl MusicPlayer {
             return;
         };
         self.session.queue.restore_previous(prev_pos);
+        remap_reinserted_indices(&mut self.queue_selected_indices, &[0]);
         self.track_loading = true;
         if let Some(t) = self.session.queue.current() {
             let t = t.clone();
@@ -625,6 +635,56 @@ mod tests {
                 ..Track::default()
             })
             .collect()
+    }
+
+    fn id_track(id: &str) -> Track {
+        Track::from_provider(
+            ProviderId::YouTube,
+            id.into(),
+            format!("https://example.com/{id}"),
+            format!("Track {id}"),
+            "Artist",
+            10,
+            String::new(),
+            None,
+            None,
+        )
+    }
+
+    #[test]
+    fn next_track_shifts_queue_selection_down() {
+        let mut p = player();
+        p.session.queue.tracks = (0..4).map(|i| id_track(&i.to_string())).collect();
+        p.queue_selected_indices = vec![0, 2, 3];
+
+        p.next_track();
+
+        assert_eq!(p.queue_selected_indices, vec![1, 2]);
+    }
+
+    #[test]
+    fn next_track_drops_selection_of_skipped_trashed_tracks() {
+        let mut p = player();
+        p.session.queue.tracks = (0..4).map(|i| id_track(&i.to_string())).collect();
+        let skipped = p.session.queue.tracks[1].clone();
+        p.trashbin.add_tracks([&skipped]);
+        p.queue_selected_indices = vec![0, 1, 2, 3];
+
+        p.next_track();
+
+        assert_eq!(p.queue_selected_indices, vec![0, 1]);
+    }
+
+    #[test]
+    fn previous_track_shifts_queue_selection_up() {
+        let mut p = player();
+        p.session.queue.tracks = (0..2).map(|i| id_track(&i.to_string())).collect();
+        p.session.queue.recently_played.push_back(id_track("prev"));
+        p.queue_selected_indices = vec![0, 1];
+
+        p.previous_track();
+
+        assert_eq!(p.queue_selected_indices, vec![1, 2]);
     }
 
     #[test]

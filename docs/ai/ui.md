@@ -80,7 +80,10 @@ Selection and list access (`presentation/features/selection.rs`) are keyed by pa
 `get_track_at`, `track_count_in`, plus per-list selection vectors for the queue
 and recently-played. Virtual ids hit those stores, `MANUAL_SEARCH_PANE_ID` the
 popup's results. `selection_mut_in` returns `Option` because a virtual list can
-vanish under a stale row message.
+vanish under a stale row message. When the current track changes, the queue
+selection is remapped to keep pointing at the same rows: advancing drops the
+now-playing selection and shifts the rest down (`remap_removed_indices`), going
+back inserts at index 0 and shifts the rest up (`remap_reinserted_indices`).
 
 ## Text selection and PRIMARY
 

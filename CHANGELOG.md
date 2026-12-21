@@ -18,6 +18,7 @@ auto-generated compare link below it.
 
 - Track-list scroll position is restored when navigating.
 - Opening another playlist no longer keeps scroll position from the previous one.
+- On track advancement, selection in the queue is shifted so selected tracks stay the same.
 
 ## [1.9.0] - 2026-12-20
 
