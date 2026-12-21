@@ -543,6 +543,36 @@ mod tests {
     }
 
     #[test]
+    fn user_scroll_is_saved_on_the_active_entry_for_back_and_forward() {
+        let mut p = player();
+        let pane = p.session.focused;
+        let scroll_to_y = |p: &mut MusicPlayer, y| {
+            let _ = p.update(Message::Scrolled(
+                crate::presentation::ui::scroll::ScrollTarget::Tracks(pane),
+                iced::Vector::new(0.0, y),
+            ));
+        };
+
+        scroll_to_y(&mut p, 480.0);
+        assert_eq!(p.view_data().scroll, 480.0);
+
+        let _ = p.handle_navigate_to(pane, ViewData::new_playlist(1, "Next".into()));
+        assert_eq!(p.pane(pane).nav_history[0].scroll, 480.0);
+        // A freshly pushed view starts at the top.
+        assert_eq!(p.view_data().scroll, 0.0);
+
+        // Scroll the new view, then walk back: each slot keeps its own offset.
+        scroll_to_y(&mut p, 120.0);
+        let _ = p.handle_navigate_back(pane);
+        assert_eq!(p.view_data().scroll, 480.0);
+        assert_eq!(p.pane(pane).nav_history[1].scroll, 120.0);
+
+        let _ = p.handle_navigate_forward(pane);
+        assert_eq!(p.view_data().scroll, 120.0);
+        assert_eq!(p.pane(pane).nav_history[0].scroll, 480.0);
+    }
+
+    #[test]
     fn search_results_land_in_requesting_slot_not_active() {
         let mut p = player();
         // Replicates `run_search`'s slot stamping; the threaded version can't

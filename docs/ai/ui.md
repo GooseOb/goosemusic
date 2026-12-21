@@ -101,7 +101,9 @@ clicks, `/` and keyboard nav target the focused pane; `push_new_view` focuses it
 pane. `handle_navigate_to(pane, data)` truncates at `pos + 1`, installs the target
 (no-op self-nav skipped via `ViewData::same_kind`), pushes, advances `pos`. The
 active entry is also the `now_playing_from` snapshot, so starting a track only
-bumps a refcount.
+bumps a refcount. Each entry keeps its main track-list offset in `ViewData.scroll`, written by the
+live `Scrolled` message (and by the capture pass for programmatic `scroll_to`);
+`after_nav_change` restores it with `scroll_to` on Back/Forward.
 
 ## Drag and drop
 

@@ -17,9 +17,10 @@ use crate::{
             import::{ImportCsvField, ImportPlaylistDialog},
             interaction::DefaultCtxAction,
             message::{BackendResult, EditTrackField, Message},
-            pane::{PaneId, MANUAL_SEARCH_PANE_ID, QUEUE_PANE_ID, RECENT_PANE_ID},
+            pane::{is_main_pane, PaneId, MANUAL_SEARCH_PANE_ID, QUEUE_PANE_ID, RECENT_PANE_ID},
             PendingAdd, ViewKind,
         },
+        ui::scroll::ScrollTarget,
     },
 };
 
@@ -154,6 +155,14 @@ impl crate::presentation::model::MusicPlayer {
             }
             Message::Scrolled(target, translation) => {
                 self.bounds.set_scroll_offset(target, translation);
+                // A user scroll lands on the active history entry directly, so
+                // Back/Forward restore it without any navigation-time copying.
+                // (Virtual pane ids have no history entry of their own.)
+                if let ScrollTarget::Tracks(pane) = target {
+                    if is_main_pane(pane) {
+                        self.view_data_in_mut(pane).scroll = translation.y;
+                    }
+                }
                 Task::none()
             }
             Message::LyricsScrolled {

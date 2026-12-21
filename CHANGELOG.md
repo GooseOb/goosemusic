@@ -14,6 +14,10 @@ auto-generated compare link below it.
 
 - "Find in list" button in playlist-like views and queue tab.
 
+### Fixed
+
+- Track-list scroll position is restored when navigating.
+
 ## [1.9.0] - 2026-12-20
 
 ### Added
