@@ -57,6 +57,7 @@ impl MusicPlayer {
     /// The entry already lives at `nav_history[nav_history_pos]`, so nothing
     /// has to be copied back into the pane.
     pub(super) fn after_nav_change(&mut self, pane: PaneId) -> Task<Message> {
+        self.drag.clear_hovered_lyrics_in(pane);
         let lyrics_task = self.enter_lyrics_view(pane);
         if matches!(&self.view_data_in(pane).kind, ViewKind::Home(_)) {
             self.bounds.forget_home_rails(pane);
@@ -303,6 +304,7 @@ impl MusicPlayer {
         {
             self.drag.hovered = None;
         }
+        self.drag.clear_hovered_lyrics_in(pane);
         if self
             .track_list_search
             .as_ref()
@@ -401,6 +403,9 @@ impl MusicPlayer {
         if count > first {
             let index = self.drag.recall_focus(pane).clamp(first, count - 1);
             self.move_hovered(TrackPos::new(index, pane))
+        } else if self.lyrics_in(pane).is_some() {
+            let index = self.lyrics_entry_index(pane);
+            self.move_hovered_lyrics(pane, index)
         } else {
             self.drag.clear_hovered_track();
             Task::none()
@@ -752,6 +757,30 @@ mod tests {
         let _ = p.focus_neighbor(PaneDir::Left);
         assert_eq!(p.session.focused, fork);
         assert_eq!(p.drag.hovered_track(), None);
+    }
+
+    #[test]
+    fn keyboard_focus_on_a_lyrics_pane_takes_the_hover() {
+        use crate::presentation::{
+            features::lyrics::test_support::open_lyrics,
+            model::{
+                interaction::{HoverTarget, LyricsPos},
+                LyricsViewMode,
+            },
+        };
+
+        let mut p = player();
+        let pane = p.session.focused;
+        let _ = p.split_pane(pane, SplitDir::Horizontal);
+        open_lyrics(&mut p, pane, LyricsViewMode::Plain);
+
+        let _ = p.focus_neighbor(PaneDir::Right);
+
+        assert_eq!(p.session.focused, pane);
+        assert_eq!(
+            p.drag.hovered,
+            Some(HoverTarget::Lyrics(LyricsPos::new(0, pane)))
+        );
     }
 
     #[test]

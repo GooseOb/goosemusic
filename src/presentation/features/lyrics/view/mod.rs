@@ -48,12 +48,17 @@ pub(crate) fn view_lyrics<'a>(
             let mode = data.mode;
             let scrolled = data.state.scrolled_to;
             let picked = data.state.picked_line;
+            let hovered = player
+                .drag
+                .hovered_lyrics()
+                .filter(|pos| pos.pane == pane)
+                .map(|pos| pos.index);
             match &data.state.lyrics {
                 LoadState::Ready(_) => match displayed {
                     Some(lyrics) if lyrics.has_timed() && mode == LyricsViewMode::Synced => {
-                        view_synced(pane, lyrics, scrolled)
+                        view_synced(pane, lyrics, scrolled, hovered)
                     }
-                    Some(_) => view_plain_notes(pane, &data.state.plain_lines, picked),
+                    Some(_) => view_plain_notes(pane, &data.state.plain_lines, picked, hovered),
                     // `displayed` is always `Some` once lyrics are ready.
                     None => empty_state(""),
                 },

@@ -41,6 +41,21 @@ pub struct TrackPos {
     pub pane: PaneId,
 }
 
+/// A lyric line in a pane's lyrics view. `index` addresses the displayed
+/// lyrics' lines; the keyboard hover cursor moves independently of the line
+/// playing or picked as active.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LyricsPos {
+    pub index: usize,
+    pub pane: PaneId,
+}
+
+impl LyricsPos {
+    pub const fn new(index: usize, pane: PaneId) -> Self {
+        Self { index, pane }
+    }
+}
+
 impl TrackPos {
     pub const fn new(index: usize, pane: PaneId) -> Self {
         Self { index, pane }
@@ -566,6 +581,7 @@ pub enum HoverTarget {
     Playlist(usize),
     ServerPlaylist(crate::infrastructure::data::server_playlists::ServerPlaylistId),
     SearchHistory(usize),
+    Lyrics(LyricsPos),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -620,6 +636,9 @@ pub struct DragState {
     pub last_focus: [usize; 4],
     /// Last focused row of each pane's main track list.
     pub pane_focus: std::collections::HashMap<PaneId, usize>,
+    /// Last hovered lyric line of each pane, kept across view changes and
+    /// navigation so returning to a lyrics view restores the cursor.
+    pub lyric_focus: std::collections::HashMap<PaneId, usize>,
 }
 
 impl DragState {
@@ -644,15 +663,31 @@ impl DragState {
         }
     }
 
+    /// The hovered lyric line, if any — also the keyboard-navigation focus
+    /// while a lyrics view is active.
+    pub fn hovered_lyrics(&self) -> Option<LyricsPos> {
+        match self.hovered {
+            Some(HoverTarget::Lyrics(pos)) => Some(pos),
+            _ => None,
+        }
+    }
+
     /// Set the hovered target, remembering track rows as the list's last
-    /// focused row (per pane for the main list).
+    /// focused row (per pane for the main list) and lyric lines per pane.
     pub fn set_hovered(&mut self, target: HoverTarget) {
-        if let HoverTarget::Track(pos) = &target {
-            if is_main_pane(pos.pane) {
-                self.pane_focus.insert(pos.pane, pos.index);
-            } else {
-                self.last_focus[crate::presentation::model::pane::pane_slot(pos.pane)] = pos.index;
+        match &target {
+            HoverTarget::Track(pos) => {
+                if is_main_pane(pos.pane) {
+                    self.pane_focus.insert(pos.pane, pos.index);
+                } else {
+                    self.last_focus[crate::presentation::model::pane::pane_slot(pos.pane)] =
+                        pos.index;
+                }
             }
+            HoverTarget::Lyrics(pos) => {
+                self.lyric_focus.insert(pos.pane, pos.index);
+            }
+            _ => {}
         }
         self.hovered = Some(target);
     }
@@ -707,8 +742,14 @@ impl DragState {
         }
     }
 
+    /// The last hovered lyric line of `pane`, if one was remembered.
+    pub fn recall_lyric_focus(&self, pane: PaneId) -> Option<usize> {
+        self.lyric_focus.get(&pane).copied()
+    }
+
     pub fn forget_pane(&mut self, pane: PaneId) {
         self.pane_focus.remove(&pane);
+        self.lyric_focus.remove(&pane);
     }
 
     /// Clear a hovered track without disturbing an unrelated card hover.
@@ -722,6 +763,13 @@ impl DragState {
     /// hover alone.
     pub fn clear_hovered_track_in(&mut self, pane: PaneId) {
         if self.hovered_track().is_some_and(|pos| pos.pane == pane) {
+            self.hovered = None;
+        }
+    }
+
+    /// Clear a hovered lyric line belonging to `pane`.
+    pub fn clear_hovered_lyrics_in(&mut self, pane: PaneId) {
+        if self.hovered_lyrics().is_some_and(|pos| pos.pane == pane) {
             self.hovered = None;
         }
     }
@@ -840,6 +888,23 @@ mod tests {
         drag.forget_pane(0);
         assert_eq!(drag.recall_focus(0), 0);
         assert_eq!(drag.recall_focus(1), 2);
+    }
+
+    #[test]
+    fn lyric_hover_is_remembered_per_pane() {
+        use crate::presentation::model::interaction::{DragState, HoverTarget, LyricsPos};
+        let mut drag = DragState::default();
+        drag.set_hovered(HoverTarget::Lyrics(LyricsPos::new(4, 0)));
+        drag.set_hovered(HoverTarget::Lyrics(LyricsPos::new(2, 1)));
+        assert_eq!(drag.recall_lyric_focus(0), Some(4));
+        assert_eq!(drag.recall_lyric_focus(1), Some(2));
+        assert_eq!(drag.recall_lyric_focus(9), None);
+
+        drag.hover_ended(&HoverTarget::Lyrics(LyricsPos::new(2, 1)));
+        assert_eq!(drag.recall_lyric_focus(1), Some(2));
+        drag.forget_pane(0);
+        assert_eq!(drag.recall_lyric_focus(0), None);
+        assert_eq!(drag.recall_lyric_focus(1), Some(2));
     }
 
     /// A card menu over a library item, which is how every host builds it.

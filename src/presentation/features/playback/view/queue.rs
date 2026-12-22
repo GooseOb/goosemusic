@@ -96,7 +96,7 @@ fn queue_tab<'a>(
         ),
     )
     .padding(0)
-    .style(button_style_panel_item(active))
+    .style(button_style_panel_item(active, None))
     .width(Length::Fill)
     .on_press(Message::SwitchQueueTab(queue_tab))
     .into()

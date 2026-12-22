@@ -13,10 +13,12 @@ auto-generated compare link below it.
 ### Added
 
 - "Find in list" button in playlist-like views and queue tab.
+- Keyboard navigation inside the lyrics view similar to tracklist navigation.
+- Ctrl+C to copy the active lyric.
 
 ### Fixed
 
-- Track-list scroll position is restored when navigating.
+- Tracklist scroll position is restored when navigating.
 - Opening another playlist no longer keeps scroll position from the previous one.
 - On track advancement, selection in the queue is shifted so selected tracks stay the same.
 

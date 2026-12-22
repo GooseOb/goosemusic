@@ -15,13 +15,7 @@ pub fn seed_thumbnails(
     index: &mut crate::infrastructure::data::thumbnails::ThumbnailIndex,
 ) {
     match data {
-        HomeSectionData::Tracks(tracks) => {
-            for track in tracks {
-                if !track.thumbnail().is_empty() {
-                    index.ensure(track.source, track.primary_id(), track.thumbnail());
-                }
-            }
-        }
+        HomeSectionData::Tracks(tracks) => index.seed_tracks(tracks),
         HomeSectionData::Cards(cards) => {
             for card in cards {
                 index.ensure(card.card.provider, &card.card.id, &card.card.thumbnail);

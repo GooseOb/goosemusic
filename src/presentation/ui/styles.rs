@@ -293,20 +293,32 @@ pub fn context_menu_item_style(active: bool) -> impl Fn(&AppTheme) -> container:
     }
 }
 
+/// `hover_override` replaces the button's own hover state when a parent
+/// widget tracks the hover; `None` follows the button's status.
 pub fn button_style_panel_item(
     active: bool,
+    hover_override: Option<bool>,
 ) -> impl Fn(&AppTheme, button::Status) -> button::Style + 'static {
     button_style(
         move |p, hot| {
-            if hot {
+            let tracked = hover_override.unwrap_or(hot);
+            if hover_override.is_none() && hot {
                 Some(if active { p.bg_current } else { p.bg_hover })
             } else if active {
                 Some(p.bg_current.scale_alpha(0.7))
+            } else if tracked {
+                Some(p.bg_hover)
             } else {
                 None
             }
         },
-        move |p, _| if active { p.fg } else { p.fg_secondary },
+        move |p, hot| {
+            if active || hover_override.unwrap_or(hot) {
+                p.fg
+            } else {
+                p.fg_secondary
+            }
+        },
         theme::RADIUS_MD,
     )
 }

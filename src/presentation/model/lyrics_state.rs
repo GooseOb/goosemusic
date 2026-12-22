@@ -174,18 +174,128 @@ impl LyricsState {
     }
 
     pub fn note_target(&self, mode: LyricsViewMode) -> Option<usize> {
-        let lyrics = self.displayed_lyrics()?;
-        let idx = match mode {
-            LyricsViewMode::Synced => self.scrolled_to.or(self.picked_line),
-            LyricsViewMode::Plain => self.picked_line,
+        match mode {
+            LyricsViewMode::Synced => self.scrolled_to.or(self.picked_line).filter(|idx| {
+                self.displayed_lyrics()
+                    .is_some_and(|l| l.lines.get(*idx).is_some())
+            }),
+            LyricsViewMode::Plain => self
+                .picked_line
+                .filter(|idx| self.plain_lines.get(*idx).is_some()),
             LyricsViewMode::Selectable => None,
-        }?;
-        lyrics.lines.get(idx).map(|_| idx)
+        }
     }
 
     pub fn reset_note_state(&mut self) {
         self.picked_line = None;
         self.note_editor = iced::widget::text_editor::Content::default();
         self.note_line = None;
+    }
+
+    pub(crate) fn end_custom_edit(&mut self) {
+        self.editing = false;
+        self.editing_custom_name = None;
+    }
+
+    pub(crate) fn begin_custom_edit(
+        &mut self,
+        track_id: String,
+        content: iced::widget::text_editor::Content,
+        name: Option<String>,
+    ) {
+        self.track_id = Some(track_id);
+        self.edit_name = name.clone().unwrap_or_default();
+        self.edit_content = content;
+        self.editing = true;
+        self.editing_custom_name = name;
+        self.viewport = None;
+        self.reset_note_state();
+    }
+}
+
+impl LyricsData {
+    /// Keep the lyrics editor in sync with the current lyrics text
+    /// (no-op outside `Selectable` mode).
+    pub(crate) fn sync_editor_content(&mut self) {
+        self.state.sync_plain_lines();
+        let timed;
+        let text = match self.state.displayed_lyrics() {
+            Some(lyrics) if lyrics.has_timed() => {
+                timed = lyrics
+                    .lines
+                    .iter()
+                    .map(|line| line.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                &timed
+            }
+            Some(lyrics) => &lyrics.plain,
+            None => "",
+        };
+        if self.mode == LyricsViewMode::Selectable {
+            self.state.editor = iced::widget::text_editor::Content::with_text(text);
+        }
+    }
+
+    /// Put the view back into its loading state for `track_id`
+    /// (`None` while no track is playing), dropping the previous lyrics and
+    /// every editor/translation side effect.
+    pub(crate) fn load_lyrics(&mut self, track_id: Option<String>, custom_names: Vec<String>) {
+        self.state.lyrics = LoadState::Loading;
+        self.state.track_id = track_id;
+        self.state.scrolled_to = None;
+        self.state.viewport = None;
+        self.state.custom_names = custom_names;
+        self.state.end_custom_edit();
+        self.selected_custom = None;
+        self.state.reset_translation_state();
+        self.state.reset_note_state();
+        self.sync_editor_content();
+    }
+
+    /// Install ready lyrics and reset the display state derived from them.
+    pub(crate) fn install_lyrics(&mut self, lyrics: Arc<Lyrics>) {
+        self.state.lyrics = LoadState::Ready(lyrics);
+        self.state.reset_translation_state();
+        self.refresh_displayed_lyrics();
+    }
+
+    /// Recompute the view mode and drop scroll/note state after the
+    /// displayed lyrics changed (e.g. a translation was selected). An
+    /// automatically chosen mode follows the new lyrics; a mode the user
+    /// picked survives while the new lyrics can still show it.
+    pub(crate) fn refresh_displayed_lyrics(&mut self) {
+        if let Some(lyrics) = self.state.displayed_lyrics() {
+            if self.mode == LyricsViewMode::Selectable
+                || self.state.auto_mode
+                || !LyricsState::mode_available_for(lyrics, self.mode)
+            {
+                self.mode = LyricsViewMode::for_lyrics(lyrics);
+                self.state.auto_mode = true;
+            }
+        }
+        self.state.scrolled_to = None;
+        self.state.viewport = None;
+        self.state.reset_note_state();
+    }
+
+    /// Drop everything tied to the current lyrics and wait for a new load.
+    pub(crate) fn reset_lyrics(&mut self) {
+        self.load_lyrics(None, Vec::new());
+    }
+
+    pub(crate) fn apply_lyrics(
+        &mut self,
+        track_id: &str,
+        lyrics: Lyrics,
+        custom_name: Option<String>,
+        custom_names: Vec<String>,
+    ) {
+        self.state.track_id = Some(track_id.to_owned());
+        self.selected_custom = custom_name;
+        self.state.end_custom_edit();
+        self.state.custom_names = custom_names;
+        self.install_lyrics(Arc::new(lyrics));
+        self.sync_editor_content();
     }
 }

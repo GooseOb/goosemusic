@@ -1,6 +1,10 @@
 use std::{collections::HashMap, path::PathBuf};
 
-use crate::{domain::catalog::ProviderId, infrastructure::support::net, util::file_segment};
+use crate::{
+    domain::{catalog::ProviderId, library::Track},
+    infrastructure::support::net,
+    util::file_segment,
+};
 
 fn thumbnails_dir() -> PathBuf {
     super::cache_path("thumbnails")
@@ -188,6 +192,14 @@ impl ThumbnailIndex {
         if !url.is_empty() && !self.entries.contains_key(&key) {
             self.entries.insert(key.clone(), None);
             self.pending.push((key.0, key.1, url.to_string()));
+        }
+    }
+
+    /// Queue each track's artwork for download. Tracks without an image URL
+    /// are ignored by `ensure` and need no special case here.
+    pub fn seed_tracks<'a>(&mut self, tracks: impl IntoIterator<Item = &'a Track>) {
+        for track in tracks {
+            self.ensure(track.source, track.primary_id(), track.thumbnail());
         }
     }
 

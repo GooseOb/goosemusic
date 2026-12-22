@@ -422,7 +422,7 @@ impl MusicPlayer {
                 continue;
             };
             match &shared {
-                Ok(lyrics) => Self::install_lyrics(data, Arc::clone(lyrics)),
+                Ok(lyrics) => data.install_lyrics(Arc::clone(lyrics)),
                 Err(e) => {
                     data.state.lyrics =
                         crate::infrastructure::support::load_state::LoadState::Failed(e.clone());
@@ -432,6 +432,7 @@ impl MusicPlayer {
             }
             data.state.track_id = Some(track_id.to_owned());
             self.sync_lyrics_editor(pane);
+            self.revalidate_lyrics_hover(pane);
             tasks.push(self.scroll_lyrics_to_active(pane));
         }
         if let Ok(lyrics) = &shared {
@@ -517,7 +518,7 @@ impl MusicPlayer {
                         }
                         cache_write.get_or_insert_with(|| lyrics.clone());
                         data.state.selected_translation = Some(language.clone());
-                        Self::refresh_displayed_lyrics(data);
+                        data.refresh_displayed_lyrics();
                     }
                     Err(e) => {
                         failure = Some(e.clone());
@@ -527,6 +528,7 @@ impl MusicPlayer {
                 data.state.track_id = Some(track_id.to_owned());
             }
             self.sync_lyrics_editor(pane);
+            self.revalidate_lyrics_hover(pane);
             tasks.push(self.scroll_lyrics_to_active(pane));
             if let Some(message) = failure {
                 self.notify_error(message);
@@ -663,7 +665,7 @@ impl MusicPlayer {
             return;
         };
         let count = self.playlists.insert_tracks_at(idx, tracks.iter(), PREPEND);
-        Self::seed_tracks_thumbnails(&mut self.thumbnail_index, tracks);
+        self.thumbnail_index.seed_tracks(tracks);
         self.notify((self.strings.added_to)(count, name));
     }
 

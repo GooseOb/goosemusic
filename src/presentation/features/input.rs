@@ -5,9 +5,9 @@ use crate::{
     infrastructure::data::cache::StreamCache,
     presentation::{
         model::{
-            interaction::{ContextMenuFocus, HoverTarget},
+            interaction::{ContextMenuFocus, HoverTarget, LyricsPos},
             pane::PaneId,
-            CardMenuState, ContextMenuState, Dialog, TrackListSearch,
+            CardMenuState, ContextMenuState, Dialog, LyricsViewMode, TrackListSearch,
         },
         update::{
             is_main_pane, pane_first_index, Message, MusicPlayer, Task, TrackPos,
@@ -307,6 +307,9 @@ impl MusicPlayer {
                 self.handle_show_lyrics(pane)
             }
             S::HoverMove { dir, extend } => {
+                if let Some(pos) = self.hovered_lyrics_in_focus() {
+                    return self.step_hovered_lyric(pos, dir);
+                }
                 if self.track_list_search.is_some() {
                     return self.handle_track_list_search_step(dir);
                 }
@@ -326,13 +329,13 @@ impl MusicPlayer {
                     .is_some_and(|t| now.duration_since(t) < std::time::Duration::from_secs(2));
                 if is_double {
                     self.pending_vim_g = None;
-                    self.move_hovered_to_edge(true)
+                    self.edge_hover(true)
                 } else {
                     self.pending_vim_g = Some(now);
                     Task::none()
                 }
             }
-            S::EdgeTo(first) => self.move_hovered_to_edge(first),
+            S::EdgeTo(first) => self.edge_hover(first),
             S::PageStep(dir) => {
                 let steps = self.page_stride(self.hovered_pane());
                 self.step_hovered_track_by(dir, steps, false)
@@ -361,9 +364,13 @@ impl MusicPlayer {
             S::PaneIndex(index) => self.focus_pane_at(index),
             S::FocusNext(dir) => self.focus_next_pane(dir),
             S::ActivateHovered => {
+                if let Some(pos) = self.hovered_lyrics_in_focus() {
+                    return self.toggle_active_lyric(pos);
+                }
                 if let Some(i) = self.drag.hovered_search_history() {
                     return self.handle_search_history_select(self.session.focused, i);
-                } else if let Some(hovered) = self.focused_hovered_track() {
+                }
+                if let Some(hovered) = self.focused_hovered_track() {
                     self.handle_play_track(hovered);
                 }
                 Task::none()
@@ -404,8 +411,18 @@ impl MusicPlayer {
                 Task::none()
             }
             S::CopySelection => {
-                self.handle_copy_selected();
-                Task::none()
+                let lyrics = self.hovered_lyrics_in_focus().filter(|pos| {
+                    self.session.panes.contains_key(&pos.pane)
+                        && self.lyrics_in(pos.pane).is_some_and(|data| {
+                            matches!(data.mode, LyricsViewMode::Plain | LyricsViewMode::Synced)
+                        })
+                });
+                if let Some(pos) = lyrics {
+                    self.handle_copy_active_lyric(pos.pane)
+                } else {
+                    self.handle_copy_selected();
+                    Task::none()
+                }
             }
             S::PasteClipboard => self.handle_paste_clipboard(),
             _ => Task::none(),
@@ -512,12 +529,11 @@ impl MusicPlayer {
             } else {
                 *fs.matches.last().expect("checked above")
             };
-            let pane = fs.pane;
-            return self.move_hovered(TrackPos::new(index, pane));
+            return self.move_hovered(TrackPos::new(index, fs.pane));
         }
-        let pane = self.session.focused;
-        if self.pane(pane).show_search_history {
-            let count = self.pane(pane).last_filtered_history.len();
+        let pane = self.pane(self.session.focused);
+        if pane.show_search_history {
+            let count = pane.last_filtered_history.len();
             if count == 0 {
                 return Task::none();
             }
@@ -567,6 +583,9 @@ impl MusicPlayer {
 
         let target = if is_main_pane(self.hovered_pane()) {
             self.session.queue.queue_tab.into()
+        } else if self.lyrics_in(pane).is_some() {
+            let index = self.lyrics_entry_index(pane);
+            return self.move_hovered_lyrics(pane, index);
         } else {
             pane
         };
@@ -639,6 +658,70 @@ impl MusicPlayer {
         self.drag.claim_keyboard_hover();
         self.drag.set_hovered(HoverTarget::Track(pos));
         self.scroll_track_into_view(pos)
+    }
+
+    /// A lyric hover only drives keyboard navigation while it belongs to the
+    /// focused pane, mirroring `focused_hovered_track`.
+    fn hovered_lyrics_in_focus(&self) -> Option<LyricsPos> {
+        self.drag
+            .hovered_lyrics()
+            .filter(|pos| pos.pane == self.session.focused)
+    }
+
+    fn revalidated_lyric_hover_in_focus(&mut self, pane: PaneId) -> Option<LyricsPos> {
+        self.revalidated_lyric_hover(pane)
+            .filter(|pos| pos.pane == self.session.focused)
+    }
+
+    /// Send Home/End (and `gg`) to the focused pane's lyric cursor when it owns
+    /// the hover, otherwise to its track list.
+    fn edge_hover(&mut self, first: bool) -> Task<Message> {
+        if let Some(pos) = self.hovered_lyrics_in_focus() {
+            self.move_lyric_hover_to_edge(pos, first)
+        } else {
+            self.move_hovered_to_edge(first)
+        }
+    }
+
+    /// Step the keyboard hover between lyric lines, wrapping at both ends.
+    pub(crate) fn step_hovered_lyric(&mut self, pos: LyricsPos, dir: isize) -> Task<Message> {
+        let Some(pos) = self.revalidated_lyric_hover_in_focus(pos.pane) else {
+            return Task::none();
+        };
+        let indices = self.lyric_hover_indices(pos.pane);
+        let Some(cur) = indices.iter().position(|&i| i == pos.index) else {
+            return Task::none();
+        };
+        let next = (cur.cast_signed() + dir).rem_euclid(indices.len().cast_signed()) as usize;
+        self.move_hovered_lyrics(pos.pane, indices[next])
+    }
+
+    pub(crate) fn move_lyric_hover_to_edge(
+        &mut self,
+        pos: LyricsPos,
+        first: bool,
+    ) -> Task<Message> {
+        let Some(pos) = self.revalidated_lyric_hover_in_focus(pos.pane) else {
+            return Task::none();
+        };
+        let indices = self.lyric_hover_indices(pos.pane);
+        let Some(&index) = (if first {
+            indices.first()
+        } else {
+            indices.last()
+        }) else {
+            return Task::none();
+        };
+        self.move_hovered_lyrics(pos.pane, index)
+    }
+
+    /// Give the keyboard hover to a lyric line and scroll it into view.
+    pub(crate) fn move_hovered_lyrics(&mut self, pane: PaneId, index: usize) -> Task<Message> {
+        self.drag.claim_keyboard_hover();
+        self.drag
+            .set_hovered(HoverTarget::Lyrics(LyricsPos::new(index, pane)));
+        let total = self.lyric_hover_indices(pane).len();
+        self.lyrics_scroll_task(pane, index, total)
     }
 
     /// Move the hovered search-history entry by `dir` (-1 up, +1 down),
@@ -815,22 +898,11 @@ mod tests {
     use crate::{
         domain::catalog::{ProviderId, SearchScope},
         infrastructure::data::config,
-        presentation::model::ViewData,
+        presentation::{
+            features::lyrics::test_support::{open_lyrics, set_plain, track},
+            model::ViewData,
+        },
     };
-
-    fn track(id: &str) -> Track {
-        Track::from_provider(
-            ProviderId::YouTube,
-            id.into(),
-            format!("https://example.com/{id}"),
-            format!("Track {id}"),
-            "Artist",
-            10,
-            String::new(),
-            None,
-            None,
-        )
-    }
 
     fn player() -> MusicPlayer {
         let mut p = MusicPlayer::new_with(config::Config::default());
@@ -902,6 +974,84 @@ mod tests {
         let _ = p.toggle_keyboard_list();
 
         assert!(p.drag.hovered_track().is_none());
+    }
+
+    #[test]
+    fn toggling_list_focus_moves_between_lyrics_and_queue() {
+        use crate::presentation::model::{LyricsData, LyricsViewMode, ViewKind};
+
+        let mut p = player();
+        let pane = p.session.focused;
+        p.session.show_queue = true;
+        p.session.queue.tracks = vec![track("q0"), track("q1")];
+        p.view_data_in_mut(pane).kind = ViewKind::Lyrics(LyricsData {
+            mode: LyricsViewMode::Plain,
+            ..Default::default()
+        });
+        let _ = p.move_hovered_lyrics(pane, 0);
+        assert_eq!(p.drag.hovered_lyrics(), Some(LyricsPos::new(0, pane)));
+
+        let _ = p.toggle_keyboard_list();
+        assert_eq!(
+            p.drag.hovered_track(),
+            Some(TrackPos::new(1, QUEUE_PANE_ID))
+        );
+        assert_eq!(p.drag.hovered_lyrics(), None);
+
+        let _ = p.toggle_keyboard_list();
+        assert_eq!(p.drag.hovered_lyrics(), Some(LyricsPos::new(0, pane)));
+        assert!(p.drag.hovered_track().is_none());
+    }
+
+    #[test]
+    fn lyric_keys_ignore_a_hover_in_a_nonfocused_pane() {
+        use crate::presentation::model::{LyricsData, Shortcut, ViewKind};
+
+        let mut p = player();
+        let pane = p.session.focused;
+        let _ = p.split_pane(pane, crate::presentation::model::pane::SplitDir::Horizontal);
+        let other = *p.session.panes.keys().find(|&&id| id != pane).unwrap();
+        p.view_data_in_mut(pane).kind = ViewKind::Lyrics(LyricsData {
+            mode: LyricsViewMode::Plain,
+            ..Default::default()
+        });
+        p.view_data_in_mut(other).set_tracks(Vec::new());
+        p.drag
+            .set_hovered(HoverTarget::Lyrics(LyricsPos::new(1, pane)));
+        p.session.focused = other;
+
+        let _ = p.apply_shortcut(Shortcut::HoverMove {
+            dir: 1,
+            extend: false,
+        });
+
+        assert_eq!(p.drag.hovered_lyrics(), Some(LyricsPos::new(1, pane)));
+    }
+
+    #[test]
+    fn arrows_step_the_lyric_hover_without_changing_the_active_line() {
+        use crate::presentation::model::{LyricsViewMode, Shortcut};
+
+        let mut p = player();
+        let pane = p.session.focused;
+        open_lyrics(&mut p, pane, LyricsViewMode::Plain);
+        set_plain(&mut p, pane, &["a", "b", "c"]);
+        p.lyrics_in_mut(pane).unwrap().state.picked_line = Some(0);
+        let _ = p.move_hovered_lyrics(pane, 0);
+
+        let _ = p.apply_shortcut(Shortcut::HoverMove {
+            dir: 1,
+            extend: false,
+        });
+
+        assert_eq!(p.drag.hovered_lyrics(), Some(LyricsPos::new(1, pane)));
+        assert_eq!(p.lyrics_in(pane).unwrap().state.picked_line, Some(0));
+
+        let _ = p.apply_shortcut(Shortcut::HoverMove {
+            dir: -1,
+            extend: false,
+        });
+        assert_eq!(p.drag.hovered_lyrics(), Some(LyricsPos::new(0, pane)));
     }
 
     #[test]

@@ -36,6 +36,24 @@ restored custom entry is reopened from the lyrics cache when it still exists for
 the current track, and dropped otherwise. Custom entries can be edited and
 deleted from this view.
 
+In plain and synced modes the highlighted row is the active lyric: the picked
+plain row, or the line synced to playback. Each lyric row is a hover target,
+separate from the active line: the mouse hovering it or Up/Down/J-K stepping
+it moves that cursor and scrolls it into view, Home/End jump to the ends, and
+Enter makes the hovered line active (plain: pick/unpick; synced: seek to its
+timestamp). Ctrl+C copies the active line while a lyric row is hovered; over
+the queue the same shortcut copies the queue selection instead. Right-click
+copies the whole view. Selectable mode keeps its editor's own copy binding;
+none of these paths touch PRIMARY. Keyboard navigation parks the hover on the
+last line hovered in that pane (or the active line on a first visit) and the
+list-focus toggle moves it between the pane and the queue. Keys follow a lyric
+hover only in the focused pane, and a hover left pointing past the end of
+changed lyrics is re-parked on a live row. The active line is read from the
+rendered rows, so plain-only lyrics without timed lines still copy the picked
+one. The hover highlight comes only from the tracked hover (not the button's
+own hover status), so the cursor sitting on a row never paints it while the
+keyboard owns the hover.
+
 ## Cache and requests
 
 `infrastructure/data/lyrics_cache.rs` persists fetched and user-authored lyrics keyed by track.

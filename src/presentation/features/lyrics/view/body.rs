@@ -2,14 +2,18 @@ use std::borrow::Cow;
 
 use iced::{
     alignment,
-    widget::{scrollable, text, Button, Column, Container, Row},
+    widget::{scrollable, text, Button, Column, Container, MouseArea, Row},
     Element, Length,
 };
 
 use crate::{
     infrastructure::support::load_state::LoadState,
     presentation::{
-        model::{pane::PaneId, LyricsData, LyricsViewMode, Message, MusicPlayer},
+        model::{
+            interaction::{HoverTarget, LyricsPos},
+            pane::PaneId,
+            LyricsData, LyricsViewMode, Message, MusicPlayer,
+        },
         theme,
         theme::AppTheme,
         ui::{
@@ -132,53 +136,30 @@ pub(super) fn view_bottom_controls<'a>(
         .align_y(alignment::Vertical::Center)
 }
 
-pub(super) fn view_plain_notes(
-    pane: PaneId,
-    lines: &[String],
-    picked: Option<usize>,
-) -> Element<'_, Message, AppTheme> {
-    let rows = lines.iter().enumerate().map(|(i, line)| {
-        let centered = Container::new(text(line).size(theme::TEXT_SIZE_LG).style(fg_secondary()))
-            .center(Length::Fill);
-
-        Button::new(centered)
+fn lyric_row<'a>(
+    pos: LyricsPos,
+    content: impl Into<Element<'a, Message, AppTheme>>,
+    active: bool,
+    hovered: bool,
+    on_press: Message,
+) -> Element<'a, Message, AppTheme> {
+    MouseArea::new(
+        Button::new(content)
             .padding([theme::SPACING_SM, theme::SPACING_LG])
-            .style(button_style_panel_item(picked == Some(i)))
-            .on_press(Message::SelectLyricLine(pane, i))
-            .into()
-    });
-
-    scrollable(
-        Column::with_children(rows)
-            .spacing(theme::SPACING_SM)
-            .padding(theme::SPACING_LG),
+            .style(button_style_panel_item(active, Some(hovered)))
+            .on_press(on_press),
     )
+    .on_enter(Message::HoverStart(HoverTarget::Lyrics(pos)))
+    .on_exit(Message::HoverEnd(HoverTarget::Lyrics(pos)))
     .into()
 }
 
-pub(super) fn view_synced(
+fn lyrics_scrollable<'a>(
     pane: PaneId,
-    lyrics: &crate::infrastructure::lyrics::Lyrics,
-    scrolled: Option<usize>,
-) -> Element<'_, Message, AppTheme> {
-    let lines = lyrics.lines.iter().enumerate().filter_map(|(i, line)| {
-        let secs = line.time?;
-        let is_active = scrolled == Some(i);
-
-        let centered =
-            Container::new(text(&line.text).size(theme::TEXT_SIZE_XL)).center(Length::Fill);
-
-        Some(
-            Button::new(centered)
-                .padding([theme::SPACING_SM, theme::SPACING_LG])
-                .style(button_style_panel_item(is_active))
-                .on_press(Message::LyricsLineClicked(pane, secs))
-                .into(),
-        )
-    });
-
+    rows: impl IntoIterator<Item = Element<'a, Message, AppTheme>>,
+) -> Element<'a, Message, AppTheme> {
     scrollable(
-        Column::with_children(lines)
+        Column::with_children(rows)
             .spacing(theme::SPACING_SM)
             .padding(theme::SPACING_LG),
     )
@@ -190,4 +171,47 @@ pub(super) fn view_synced(
         content_h: vp.content_bounds().height,
     })
     .into()
+}
+
+pub(super) fn view_plain_notes(
+    pane: PaneId,
+    lines: &[String],
+    picked: Option<usize>,
+    hovered: Option<usize>,
+) -> Element<'_, Message, AppTheme> {
+    let rows = lines.iter().enumerate().map(|(i, line)| {
+        let centered = Container::new(text(line).size(theme::TEXT_SIZE_LG).style(fg_secondary()))
+            .center(Length::Fill);
+        lyric_row(
+            LyricsPos::new(i, pane),
+            centered,
+            picked == Some(i),
+            hovered == Some(i),
+            Message::SelectLyricLine(pane, i),
+        )
+    });
+
+    lyrics_scrollable(pane, rows)
+}
+
+pub(super) fn view_synced(
+    pane: PaneId,
+    lyrics: &crate::infrastructure::lyrics::Lyrics,
+    scrolled: Option<usize>,
+    hovered: Option<usize>,
+) -> Element<'_, Message, AppTheme> {
+    let lines = lyrics.lines.iter().enumerate().filter_map(|(i, line)| {
+        let secs = line.time?;
+        let centered =
+            Container::new(text(&line.text).size(theme::TEXT_SIZE_XL)).center(Length::Fill);
+        Some(lyric_row(
+            LyricsPos::new(i, pane),
+            centered,
+            scrolled == Some(i),
+            hovered == Some(i),
+            Message::LyricsLineClicked(pane, secs),
+        ))
+    });
+
+    lyrics_scrollable(pane, lines)
 }

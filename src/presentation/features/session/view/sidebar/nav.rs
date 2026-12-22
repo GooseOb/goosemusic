@@ -82,7 +82,7 @@ pub(super) fn sidebar_nav_item<'a>(
     };
 
     sidebar_button(content)
-        .style(button_style_panel_item(is_active))
+        .style(button_style_panel_item(is_active, None))
         .on_press(Message::NavigateTo(player.session.focused, target))
         .into()
 }

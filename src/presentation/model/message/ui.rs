@@ -300,7 +300,6 @@ impl Message {
     /// processed). `Queue`/`Recent` positions live in the global panel and
     /// carry no pane.
     pub fn pane(&self) -> Option<PaneId> {
-        let active_pane = |pos: &TrackPos| is_main_pane(pos.pane).then_some(pos.pane);
         match self {
             Message::SearchInputChanged(pane, _)
             | Message::SearchInputClicked(pane)
@@ -349,14 +348,8 @@ impl Message {
             | Message::Scrolled(ScrollTarget::Cards(pane) | ScrollTarget::CardRow(pane, _), _) => {
                 Some(*pane)
             }
-            // The queue/recent virtual ids aren't panes, and the sidebar's
-            // library list belongs to no pane.
-            Message::Scrolled(ScrollTarget::Tracks(pane), _) => {
-                is_main_pane(*pane).then_some(*pane)
-            }
-            // Same guard as the track scrollable: the queue's in-list search is
-            // global (its virtual id is not a real pane), so report no pane.
-            Message::OpenTrackListSearch(pane) => is_main_pane(*pane).then_some(*pane),
+            Message::Scrolled(ScrollTarget::Tracks(pane), _)
+            | Message::OpenTrackListSearch(pane) => is_main_pane(*pane).then_some(*pane),
             Message::DragPress(interaction::Pressed::Track(pos))
             | Message::TrackRightClicked(pos, _)
             | Message::PlayTrackAt(pos)
@@ -364,7 +357,11 @@ impl Message {
             | Message::ContextMenuPlayTrack(pos)
             | Message::HoverStart(interaction::HoverTarget::Track(pos))
             | Message::HoverEnd(interaction::HoverTarget::Track(pos))
-            | Message::ContextMenuPlayViaProvider(_, pos) => active_pane(pos),
+            | Message::ContextMenuPlayViaProvider(_, pos) => {
+                is_main_pane(pos.pane).then_some(pos.pane)
+            }
+            Message::HoverStart(interaction::HoverTarget::Lyrics(pos))
+            | Message::HoverEnd(interaction::HoverTarget::Lyrics(pos)) => Some(pos.pane),
             _ => None,
         }
     }

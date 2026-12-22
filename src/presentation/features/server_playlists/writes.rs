@@ -179,7 +179,7 @@ impl MusicPlayer {
     ) -> (usize, AddedRows) {
         self.server_playlists
             .adjust_count(target, tracks.len().cast_signed());
-        Self::seed_tracks_thumbnails(&mut self.thumbnail_index, tracks);
+        self.thumbnail_index.seed_tracks(tracks);
         let mut rows = Vec::new();
         for pane in self.panes_showing(target) {
             let view = self.view_data_in_mut(pane);

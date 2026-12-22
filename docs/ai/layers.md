@@ -88,7 +88,7 @@ a module when it has behaviour worth isolating.
 | Library | `Track`, `TrackAlbum`, genres, saved items, `Card`, `LibraryStore` | `domain::library`, `infrastructure::data::library` |
 | Playback | `PlayQueue`, repeat, volume, progress, now-playing rules | `domain::playback`; handlers in `presentation::features::playback` |
 | Playlists | playlist entries, write planning, rename debounce, trash | `domain::playlists`, `infrastructure::data::playlists`; handlers in `presentation::features::playlists`; the optimistic undo record stays in presentation because it references panes |
-| Lyrics | entries, matching and merge rules, provider clients | `infrastructure::lyrics`; actions in `presentation::features::lyrics` |
+| Lyrics | entries, matching and merge rules, provider clients | `infrastructure::lyrics`; view-state transitions on `LyricsData`/`LyricsState` in `presentation::model`; actions in `presentation::features::lyrics` |
 | Listening | play records, the history aggregate, listen accounting and statistics rules | `domain::listening`, `infrastructure::data::listening_history`; the statistics page itself in `presentation::features::stats` |
 | Session | panes, split tree, navigation, virtual pane ids | `presentation::model::pane`, `presentation::model::session`; handlers in `presentation::features::session` |
 | Settings | configuration, custom providers, dependency/update state | `infrastructure::data::config`, `infrastructure::support::deps`, `presentation::features::settings` |
