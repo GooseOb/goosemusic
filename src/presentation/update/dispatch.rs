@@ -6,6 +6,7 @@
 //! `presentation/model/state.rs`) keeps
 //! the root state file focused on construction and the active-view accessors.
 use iced::Task;
+use smallvec::SmallVec;
 
 use crate::{
     domain::{catalog::ProviderId, listening::PlayEndReason, playback::QueueTab},
@@ -49,8 +50,8 @@ impl crate::presentation::model::MusicPlayer {
     /// list), the queue panel's active tab, and the Edit popup's manual search.
     /// The queue's own scrollable holds "up next", so its now-playing row does
     /// not count.
-    fn list_shape(&self) -> Vec<(PaneId, usize)> {
-        let mut shape: Vec<(PaneId, usize)> = self
+    fn list_shape(&self) -> SmallVec<[(PaneId, usize); 8]> {
+        let mut shape: SmallVec<[(PaneId, usize); 8]> = self
             .session
             .panes
             .iter()
@@ -969,7 +970,7 @@ mod tests {
         assert!(p.list_shape().is_empty());
 
         p.session.queue.tracks.push(track("2"));
-        assert_eq!(p.list_shape(), vec![(QUEUE_PANE_ID, 1)]);
+        assert_eq!(p.list_shape().as_slice(), &[(QUEUE_PANE_ID, 1)]);
 
         p.view_data_mut().set_tracks(vec![track("1")]);
         let pane = p.session.focused;
@@ -980,6 +981,6 @@ mod tests {
                 crate::presentation::model::LyricsViewMode::Selectable,
             ),
         );
-        assert_eq!(p.list_shape(), vec![(QUEUE_PANE_ID, 1)]);
+        assert_eq!(p.list_shape().as_slice(), &[(QUEUE_PANE_ID, 1)]);
     }
 }

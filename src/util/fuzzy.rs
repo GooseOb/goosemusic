@@ -1,5 +1,7 @@
 //! Case-, accent- and script-insensitive subsequence matching.
 
+use smallvec::SmallVec;
+
 /// Latin spelling of a letter that Unicode does not decompose (`ł`, `ø`, `ß`,
 /// …) or of a Cyrillic letter; `Some("")` marks letters with no Latin value
 /// (the soft/hard signs), `None` means "decompose it instead".
@@ -92,9 +94,10 @@ fn folded(text: &str) -> impl Iterator<Item = char> + '_ {
 }
 
 /// A query folded once, for subsequence-matching many texts with the same
-/// needle (list filters run this per row on every keystroke).
+/// needle (list filters run this per row on every keystroke). Inline capacity
+/// covers typed queries without a heap allocation.
 pub struct FuzzyQuery {
-    needles: Vec<char>,
+    needles: SmallVec<[char; 16]>,
 }
 
 impl FuzzyQuery {
@@ -125,7 +128,7 @@ impl FuzzyQuery {
         if self.needles.is_empty() {
             return Some(0);
         }
-        let chars: Vec<char> = folded(text).collect();
+        let chars: SmallVec<[char; 32]> = folded(text).collect();
         let needle = self.needles.as_slice();
         let mut matched = 0;
         let mut score = 0;

@@ -7,6 +7,7 @@
 use std::{sync::mpsc, time::Instant};
 
 use iced::Task;
+use smallvec::SmallVec;
 
 use crate::{
     domain::{catalog::ProviderId, library::Track, listening::ListeningHistory},
@@ -243,7 +244,9 @@ pub struct MusicPlayer {
     /// Row counts of every track list the last update rendered (see
     /// `list_shape`). A change means the captured geometry predates the
     /// current content, so the update loop schedules one capture pass.
-    pub rendered_shape: Vec<(PaneId, usize)>,
+    /// Inline capacity covers the usual pane count plus the queue and manual
+    /// search extras.
+    pub rendered_shape: SmallVec<[(PaneId, usize); 8]>,
     pub window_size: iced::Size,
 
     pub update_status: crate::presentation::features::updates::UpdateStatus,
@@ -410,7 +413,7 @@ impl MusicPlayer {
             track_list_search: None,
             app_theme,
             bounds: CaptureBounds::default(),
-            rendered_shape: Vec::new(),
+            rendered_shape: SmallVec::new(),
             window_size: iced::Size::default(),
             clipboard: Vec::new(),
             last_primary_selection: None,
