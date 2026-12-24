@@ -215,7 +215,7 @@ impl crate::presentation::model::MusicPlayer {
                 iced::clipboard::write(text)
             }
             Message::PrimarySelectionChanged(text) => self.publish_primary_selection(text),
-            Message::SelectLyricLine(pane, idx) => self.select_lyric_line(pane, idx),
+            Message::SelectLyricLine(pos) => self.toggle_active_lyric(pos),
             Message::LyricNoteAction(pane, action) => {
                 let mut selection = None;
                 if let Some(data) = self.lyrics_in_mut(pane) {
@@ -339,11 +339,9 @@ impl crate::presentation::model::MusicPlayer {
                 self.handle_search_load_more(pane);
                 Task::none()
             }
-            Message::SearchHistorySelected(pane, index) => {
-                self.handle_search_history_select(pane, index)
-            }
-            Message::DeleteSearchHistory(pane, index) => {
-                self.handle_delete_search_history(pane, index);
+            Message::SearchHistorySelected(pos) => self.handle_search_history_select(pos),
+            Message::DeleteSearchHistory(pos) => {
+                self.handle_delete_search_history(pos);
                 Task::none()
             }
             Message::DragPress(pressed) => {
@@ -558,11 +556,12 @@ impl crate::presentation::model::MusicPlayer {
             }
             Message::OpenAndPlayPlaylist(index) => self.handle_open_and_play_playlist(index),
             Message::OpenTrackListSearch(pane) => self.open_track_list_search_in(pane),
-            Message::TrackListSearchInput(query) => self.handle_track_list_search_input(query),
-            Message::TrackListSearchNext => self.handle_track_list_search_step(1),
-            Message::TrackListSearchPrev => self.handle_track_list_search_step(-1),
-            Message::TrackListSearchClose => {
-                self.track_list_search = None;
+            Message::OpenLyricsSearch(pane) => self.open_lyrics_search_in(pane),
+            Message::ListSearchInput(query) => self.handle_list_search_input(query),
+            Message::ListSearchNext => self.handle_list_search_step(1),
+            Message::ListSearchPrev => self.handle_list_search_step(-1),
+            Message::ListSearchClose => {
+                self.list_search = None;
                 Task::none()
             }
             Message::ToggleQueue => {

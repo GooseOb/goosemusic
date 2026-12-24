@@ -40,8 +40,8 @@ In plain and synced modes the highlighted row is the active lyric: the picked
 plain row, or the line synced to playback. Each lyric row is a hover target,
 separate from the active line: the mouse hovering it or Up/Down/J-K stepping
 it moves that cursor and scrolls it into view, Home/End jump to the ends, and
-Enter makes the hovered line active (plain: pick/unpick; synced: seek to its
-timestamp). Ctrl+C copies the active line while a lyric row is hovered; over
+Enter or a click makes the hovered line active (plain: pick/unpick; synced: seek
+to its timestamp). Ctrl+C copies the active line while a lyric row is hovered; over
 the queue the same shortcut copies the queue selection instead. Right-click
 copies the whole view. Selectable mode keeps its editor's own copy binding;
 none of these paths touch PRIMARY. Keyboard navigation parks the hover on the
@@ -53,6 +53,17 @@ rendered rows, so plain-only lyrics without timed lines still copy the picked
 one. The hover highlight comes only from the tracked hover (not the button's
 own hover status), so the cursor sitting on a row never paints it while the
 keyboard owns the hover.
+
+In-lyrics search shares the track list's `ListSearch` state, `ListSearchTarget`,
+match bar (`view_list_search`) and fuzzy match stepping: `Ctrl+F` in a
+lyrics pane (or the corner search button) opens a bar that highlights every
+matching line with n/total, moves the lyric hover between matches with
+Up/Down or N/P, and scrolls each current match into view; Escape closes it.
+Switching to `Selectable` mode, entering lyrics editing (including from a
+finished AI translation), or any view change of the pane closes the search.
+Displayed-line changes reconcile the matches through `reconcile_lyrics_search`
+via `revalidate_lyrics_view`, refreshing the current match without claiming
+keyboard hover or scrolling as a side effect.
 
 ## Cache and requests
 

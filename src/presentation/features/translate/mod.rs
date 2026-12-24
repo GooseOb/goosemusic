@@ -226,6 +226,7 @@ impl MusicPlayer {
         if matches!(&self.dialog, Some(Dialog::Translate(dialog)) if dialog.pane == pane) {
             self.dialog = None;
         }
+        self.close_list_search_in(pane);
         self.flush_note_draft(pane);
         if let Some(data) = self.lyrics_in_mut(pane) {
             data.state.track_id = Some(track_id.to_string());
@@ -338,6 +339,25 @@ mod tests {
         assert!(data.state.editing);
         assert_eq!(data.state.edit_name, "German");
         assert!(!player.translation_in_flight(pane));
+    }
+
+    #[test]
+    fn translation_editor_closes_lyrics_search() {
+        use crate::presentation::model::{ListSearch, ListSearchTarget};
+
+        let (mut player, pane) = player();
+        let (rid, _) = track_request(&mut player, pane);
+        player.list_search = Some(ListSearch {
+            pane,
+            target: ListSearchTarget::Lyrics,
+            query: "line".into(),
+            matches: vec![0],
+        });
+
+        let _ = player.process_translation_done(rid, pane, TRACK, "German", "Hallo");
+
+        assert!(player.lyrics_in(pane).unwrap().state.editing);
+        assert!(player.list_search.is_none());
     }
 
     #[test]

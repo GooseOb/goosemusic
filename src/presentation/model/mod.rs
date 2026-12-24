@@ -36,7 +36,7 @@ pub use dialog::{Dialog, ServerPlaylistDeleteDialog, ServerPlaylistNameDialog};
 pub use edit_track::{EditManualSearch, EditTrackState};
 pub use home::HomeTrackSource;
 pub use import::{CsvPreset, ImportCsvField, ImportMethod, ImportPlaylistDialog};
-pub use interaction::{CardMenuState, ContextMenuState, TrackListSearch};
+pub use interaction::{CardMenuState, ContextMenuState, ListSearch, ListSearchTarget};
 pub use lyrics_state::{LyricsData, LyricsViewMode, LyricsViewport};
 pub use message::{BackendResult, EditTrackField, Message, ServerPlaylistChange};
 pub use palette::{Palette, PaletteMode, PendingAdd};

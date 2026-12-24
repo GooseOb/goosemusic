@@ -209,6 +209,7 @@ pub const STRINGS: Strings = Strings {
 
     find_in_list: "Найти в списке…",
     find_in_list_button: "Найти в списке",
+    find_in_lyrics: "Найти в тексте…",
     scope_songs: "Треки",
     scope_videos: "Видео",
     scope_artists: "Исполнители",

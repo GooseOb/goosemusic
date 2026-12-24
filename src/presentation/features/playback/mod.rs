@@ -12,9 +12,9 @@ use crate::{
         support::load_state::LoadState,
     },
     presentation::{
-        model::{pane::PaneId, ViewKind},
+        model::{pane::PaneId, ListSearchTarget, ViewKind},
         update::{
-            is_main_pane, Message, MusicPlayer, Task, TrackPos, MANUAL_SEARCH_PANE_ID,
+            is_main_pane, ListPos, Message, MusicPlayer, Task, MANUAL_SEARCH_PANE_ID,
             QUEUE_PANE_ID, RECENT_PANE_ID,
         },
     },
@@ -38,8 +38,8 @@ pub(crate) fn track_home(kind: &ViewKind) -> Option<TrackHome> {
 }
 
 impl MusicPlayer {
-    pub fn handle_play_track(&mut self, pos: TrackPos) {
-        let TrackPos { index, pane } = pos;
+    pub fn handle_play_track(&mut self, pos: ListPos) {
+        let ListPos { index, pane } = pos;
         let track = self.get_track_at(pos);
         if let Some(track) = &track {
             if self.is_trashed(track) {
@@ -79,8 +79,8 @@ impl MusicPlayer {
 
     /// Persist `track` back into the list it came from (`pos`), so a resolved
     /// provider id survives and the source view/queue reflects it.
-    pub(crate) fn set_track_at(&mut self, pos: TrackPos, track: Track) {
-        let TrackPos { index, pane } = pos;
+    pub(crate) fn set_track_at(&mut self, pos: ListPos, track: Track) {
+        let ListPos { index, pane } = pos;
         if pane == QUEUE_PANE_ID {
             if let Some(t) = self.session.queue.tracks.get_mut(index) {
                 *t = track;
@@ -149,13 +149,9 @@ impl MusicPlayer {
         self.session.queue.shuffle_upcoming(random_seed());
         self.queue_selected_indices.clear();
         self.save_session();
-        self.track_list_search
-            .as_ref()
-            .filter(|search| search.pane == QUEUE_PANE_ID)
+        self.list_search_in(QUEUE_PANE_ID, ListSearchTarget::Tracks)
             .map(|search| search.query.clone())
-            .map_or_else(Task::none, |query| {
-                self.handle_track_list_search_input(query)
-            })
+            .map_or_else(Task::none, |query| self.handle_list_search_input(query))
     }
 
     /// Advance past trashed tracks at the queue front without recording them
@@ -186,7 +182,7 @@ impl MusicPlayer {
     /// the id on `provider` in the background, then stream. Either way the
     /// track's `source` becomes `provider` so the chosen provider's metadata
     /// is what displays and drives playback.
-    pub fn play_track_via_provider(&mut self, provider: ProviderId, pos: TrackPos) {
+    pub fn play_track_via_provider(&mut self, provider: ProviderId, pos: ListPos) {
         let Some(track) = self.get_track_at(pos) else {
             return;
         };
@@ -217,11 +213,11 @@ impl MusicPlayer {
         let indices = menu.target_indices;
         let mut to_download: Vec<Track> = Vec::new();
         for &idx in &indices {
-            if let Some(track) = self.get_track_at(TrackPos::new(idx, pane)) {
+            if let Some(track) = self.get_track_at(ListPos::new(idx, pane)) {
                 if track.can_download_from(provider, providers::capabilities(provider)) {
                     to_download.push(track);
                 } else {
-                    let pos = TrackPos::new(idx, pane);
+                    let pos = ListPos::new(idx, pane);
                     self.resolve_provider(provider, track, pos, false);
                 }
             }
@@ -236,7 +232,7 @@ impl MusicPlayer {
 
     /// Resolve a track's id on `provider` in the background. If `play` is true
     /// the resolved track is streamed; otherwise it is downloaded.
-    fn resolve_provider(&mut self, provider: ProviderId, track: Track, pos: TrackPos, play: bool) {
+    fn resolve_provider(&mut self, provider: ProviderId, track: Track, pos: ListPos, play: bool) {
         self.notify((self.strings.resolving_on)(
             &track.title,
             &self.strings.provider(provider),

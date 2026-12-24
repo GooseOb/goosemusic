@@ -432,7 +432,7 @@ impl MusicPlayer {
             }
             data.state.track_id = Some(track_id.to_owned());
             self.sync_lyrics_editor(pane);
-            self.revalidate_lyrics_hover(pane);
+            self.revalidate_lyrics_view(pane);
             tasks.push(self.scroll_lyrics_to_active(pane));
         }
         if let Ok(lyrics) = &shared {
@@ -528,7 +528,7 @@ impl MusicPlayer {
                 data.state.track_id = Some(track_id.to_owned());
             }
             self.sync_lyrics_editor(pane);
-            self.revalidate_lyrics_hover(pane);
+            self.revalidate_lyrics_view(pane);
             tasks.push(self.scroll_lyrics_to_active(pane));
             if let Some(message) = failure {
                 self.notify_error(message);
@@ -649,7 +649,7 @@ impl MusicPlayer {
             self.apply_album_meta(pane, idx, meta);
         }
         if play && count > 0 {
-            self.handle_play_track(crate::presentation::model::interaction::TrackPos::new(
+            self.handle_play_track(crate::presentation::model::interaction::ListPos::new(
                 0, pane,
             ));
         }
@@ -681,7 +681,7 @@ impl MusicPlayer {
         provider: crate::domain::catalog::ProviderId,
         resolved: Option<crate::domain::library::Track>,
         rid: u64,
-        pos: crate::presentation::model::interaction::TrackPos,
+        pos: crate::presentation::model::interaction::ListPos,
         play: bool,
     ) {
         if let Some(resolved_track) = resolved {

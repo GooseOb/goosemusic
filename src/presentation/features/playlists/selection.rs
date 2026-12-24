@@ -7,7 +7,7 @@ use crate::{
     },
     presentation::{
         model::{pane::PaneId, ViewKind},
-        update::{Message, MusicPlayer, Task, TrackPos, PREPEND, QUEUE_PANE_ID, RECENT_PANE_ID},
+        update::{ListPos, Message, MusicPlayer, Task, PREPEND, QUEUE_PANE_ID, RECENT_PANE_ID},
     },
 };
 
@@ -81,7 +81,7 @@ impl MusicPlayer {
             return;
         };
         for &i in &indices {
-            if let Some(track) = self.get_track_at(TrackPos::new(i, list)) {
+            if let Some(track) = self.get_track_at(ListPos::new(i, list)) {
                 self.clipboard.push(track);
             }
         }

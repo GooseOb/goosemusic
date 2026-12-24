@@ -2,7 +2,7 @@ use crate::{
     domain::{catalog::ProviderId, library::Track},
     infrastructure::data::config,
     presentation::model::{
-        interaction::{HoverTarget, TrackPos},
+        interaction::{HoverTarget, ListPos},
         pane::{QUEUE_PANE_ID, RECENT_PANE_ID},
         Message, MusicPlayer, ViewData, ViewKind,
     },
@@ -37,7 +37,7 @@ fn track(id: &str) -> Track {
     track_from(ProviderId::YouTube, id)
 }
 
-fn hover(p: &mut MusicPlayer, pos: TrackPos) {
+fn hover(p: &mut MusicPlayer, pos: ListPos) {
     p.drag.set_hovered(HoverTarget::Track(pos));
 }
 
@@ -344,7 +344,7 @@ fn delete_key_removes_hovered_or_selected_tracks() {
             p.session.queue.recently_played = tracks.into();
         }
         p.recent_selected_indices = selected;
-        hover(&mut p, TrackPos::new(hovered, pane));
+        hover(&mut p, ListPos::new(hovered, pane));
         p.handle_delete_in_hovered_list();
         let titles: Vec<_> = if pane == QUEUE_PANE_ID {
             p.session
@@ -379,7 +379,7 @@ fn delete_key_in_search_view_is_noop() {
     p.view_data_mut().selection = vec![0];
     {
         let pane = p.session.focused;
-        hover(&mut p, TrackPos::new(0, pane));
+        hover(&mut p, ListPos::new(0, pane));
     };
     p.handle_delete_in_hovered_list();
     assert_eq!(p.view_tracks_in(p.session.focused).len(), 1);
@@ -396,7 +396,7 @@ fn delete_in_one_list_keeps_other_lists_selections() {
     p.queue_selected_indices = vec![2];
     p.recent_selected_indices = vec![0];
 
-    hover(&mut p, TrackPos::new(2, QUEUE_PANE_ID));
+    hover(&mut p, ListPos::new(2, QUEUE_PANE_ID));
     p.handle_delete_in_hovered_list();
 
     assert!(p.selection_in(QUEUE_PANE_ID).is_empty());
@@ -414,7 +414,7 @@ fn delete_in_recent_keeps_other_lists_selections() {
     p.queue_selected_indices = vec![1];
     p.recent_selected_indices = vec![0];
 
-    hover(&mut p, TrackPos::new(0, RECENT_PANE_ID));
+    hover(&mut p, ListPos::new(0, RECENT_PANE_ID));
     p.handle_delete_in_hovered_list();
 
     assert!(p.selection_in(RECENT_PANE_ID).is_empty());
@@ -463,7 +463,7 @@ fn copy_uses_hovered_list_selection() {
             p.session.queue.recently_played = tracks.into();
             p.recent_selected_indices = selected;
         }
-        hover(&mut p, TrackPos::new(hovered, pane));
+        hover(&mut p, ListPos::new(hovered, pane));
         p.handle_copy_selected();
         let titles: Vec<_> = p.clipboard.iter().map(|t| t.title.clone()).collect();
         assert_eq!(titles, expected);
@@ -490,7 +490,7 @@ fn paste_into_hovered_list() {
             p.session.queue.recently_played = tracks.into();
         }
         p.clipboard = clipboard.iter().map(|id| track(id)).collect();
-        hover(&mut p, TrackPos::new(hovered, pane));
+        hover(&mut p, ListPos::new(hovered, pane));
         let _ = p.handle_paste_clipboard();
         let titles: Vec<_> = if pane == QUEUE_PANE_ID {
             p.session
@@ -560,7 +560,7 @@ fn paste_into_search_view_is_noop_and_keeps_clipboard() {
     p.pane_mut(pane).nav_history_pos = 0;
     p.view_data_mut().set_tracks(vec![track("1")]);
     p.clipboard = vec![track("n1")];
-    hover(&mut p, TrackPos::new(0, pane));
+    hover(&mut p, ListPos::new(0, pane));
     let _ = p.handle_paste_clipboard();
     assert!(p.playlists.playlists[0].tracks.is_empty());
 }

@@ -15,7 +15,7 @@ use crate::{
     presentation::{
         icons,
         model::{
-            interaction::{row_id, HoverTarget, Pressed, TrackPos},
+            interaction::{row_id, HoverTarget, ListPos, ListSearchTarget, Pressed},
             pane::is_main_pane,
             Message, MusicPlayer,
         },
@@ -26,7 +26,7 @@ use crate::{
 };
 
 pub(crate) fn leading_control(
-    pos: TrackPos,
+    pos: ListPos,
     player: &MusicPlayer,
     trashed: bool,
     is_hovered: bool,
@@ -49,7 +49,7 @@ pub(crate) fn leading_control(
 
 pub(crate) fn view_track_row<'a>(
     track: &'a Track,
-    pos: TrackPos,
+    pos: ListPos,
     player: &'a MusicPlayer,
     show_album: bool,
 ) -> Element<'a, Message, AppTheme> {
@@ -58,7 +58,7 @@ pub(crate) fn view_track_row<'a>(
 
 pub(super) fn view_track_row_inner<'a>(
     track: &'a Track,
-    pos: TrackPos,
+    pos: ListPos,
     player: &'a MusicPlayer,
     show_album: bool,
     show_plays: bool,
@@ -72,7 +72,7 @@ pub(super) fn view_track_row_inner<'a>(
         .queue
         .current()
         .is_some_and(|t| t.same_identity(track));
-    let is_match = player.is_track_list_match(pos);
+    let is_match = player.is_list_search_match(pos, ListSearchTarget::Tracks);
     let trashed = player.is_trashed(track);
     let is_interacting = is_hovered || is_dragging;
 
@@ -133,7 +133,7 @@ pub(crate) fn track_row_layout<'a>(
     leading: Element<'a, Message, AppTheme>,
     track: &'a Track,
     player: &'a MusicPlayer,
-    pos: TrackPos,
+    pos: ListPos,
     show_album: bool,
 ) -> Row<'a, Message, AppTheme> {
     let trashed = player.is_trashed(track);
@@ -145,7 +145,7 @@ fn track_row_layout_inner<'a>(
     leading: Element<'a, Message, AppTheme>,
     track: &'a Track,
     player: &'a MusicPlayer,
-    pos: TrackPos,
+    pos: ListPos,
     show_album: bool,
     show_plays: bool,
     trashed: bool,

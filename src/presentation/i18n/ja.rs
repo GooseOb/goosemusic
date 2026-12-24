@@ -218,6 +218,7 @@ pub const STRINGS: Strings = Strings {
 
     find_in_list: "リスト内を検索…",
     find_in_list_button: "リスト内を検索",
+    find_in_lyrics: "歌詞内を検索…",
     scope_songs: "曲",
     scope_videos: "動画",
     scope_artists: "アーティスト",

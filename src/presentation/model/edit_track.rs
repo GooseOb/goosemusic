@@ -10,7 +10,7 @@ use crate::{
         library::Track,
     },
     infrastructure::support::load_state::LoadState,
-    presentation::model::interaction::TrackPos,
+    presentation::model::interaction::ListPos,
 };
 
 #[derive(Debug, Clone)]
@@ -20,7 +20,7 @@ pub struct EditTrackState {
     pub genres: String,
     pub source: ProviderId,
     pub original: Track,
-    pub pos: TrackPos,
+    pub pos: ListPos,
     /// The provider whose "Find" action is currently in flight, if any.
     pub finding: Option<ProviderId>,
     /// The "Manual search" step, while it is open: it replaces the popup's
@@ -163,7 +163,7 @@ mod tests {
             genres: String::new(),
             source: ProviderId::YouTube,
             original: Track::default(),
-            pos: TrackPos::new(0, 0),
+            pos: ListPos::new(0, 0),
             finding: None,
             manual: None,
         };

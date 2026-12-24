@@ -1,7 +1,10 @@
 use iced::widget::Id;
 
 use super::scroll::RailKey;
-use crate::presentation::model::{pane::PaneId, DateSide};
+use crate::presentation::model::{
+    pane::{self, PaneId},
+    DateSide,
+};
 
 /// Id of a pane's card-hosting scrollable: the card tab of a search view, an
 /// artist page or the Home feed. A pane renders either a track list or cards,
@@ -33,7 +36,7 @@ pub const CONTEXT_MENU_ROW_ID: Id = Id::new("context_menu_row");
 pub const QUEUE_LIST_ID: Id = Id::new("queue_list");
 pub const QUEUE_RECENT_LIST_ID: Id = Id::new("queue_recent_list");
 
-pub const TRACK_LIST_SEARCH_ID: Id = Id::new("track_list_search_input");
+pub const LIST_SEARCH_ID: Id = Id::new("list_search_input");
 
 pub const SIDEBAR_LIST_ID: Id = Id::new("sidebar_playlist_list");
 pub const SIDEBAR_SERVER_PLAYLISTS_LIST_ID: Id = Id::new("sidebar_server_playlist_list");
@@ -41,9 +44,9 @@ pub const LIBRARY_LIST_ID: Id = Id::new("sidebar_library_list");
 
 pub fn track_list_id(pane: PaneId) -> Id {
     match pane {
-        crate::presentation::model::pane::QUEUE_PANE_ID => QUEUE_LIST_ID,
-        crate::presentation::model::pane::RECENT_PANE_ID => QUEUE_RECENT_LIST_ID,
-        crate::presentation::model::pane::MANUAL_SEARCH_PANE_ID => MANUAL_SEARCH_LIST_ID,
+        pane::QUEUE_PANE_ID => QUEUE_LIST_ID,
+        pane::RECENT_PANE_ID => QUEUE_RECENT_LIST_ID,
+        pane::MANUAL_SEARCH_PANE_ID => MANUAL_SEARCH_LIST_ID,
         _ => Id::from(format!("track_list:{pane}")),
     }
 }

@@ -33,43 +33,45 @@ pub fn row_id(pane: PaneId, index: usize) -> Id {
     Id::from(format!("row:{tag}:{pane}:{index}"))
 }
 
+/// A row in a track list or search history, or a line in a lyrics view.
+/// `index` is only meaningful together with `pane` (and the list kind when
+/// searching).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TrackPos {
+pub struct ListPos {
     pub index: usize,
     /// Owning pane for main-list positions; [`QUEUE_PANE_ID`] or
     /// [`RECENT_PANE_ID`] for the global queue panel lists.
     pub pane: PaneId,
 }
 
-/// A lyric line in a pane's lyrics view. `index` addresses the displayed
-/// lyrics' lines; the keyboard hover cursor moves independently of the line
-/// playing or picked as active.
+impl ListPos {
+    pub const fn new(index: usize, pane: PaneId) -> Self {
+        Self { index, pane }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LyricsPos {
-    pub index: usize,
-    pub pane: PaneId,
-}
-
-impl LyricsPos {
-    pub const fn new(index: usize, pane: PaneId) -> Self {
-        Self { index, pane }
-    }
-}
-
-impl TrackPos {
-    pub const fn new(index: usize, pane: PaneId) -> Self {
-        Self { index, pane }
-    }
+pub enum ListSearchTarget {
+    Tracks,
+    Lyrics,
 }
 
 #[derive(Debug, Clone)]
-pub struct TrackListSearch {
+pub struct ListSearch {
     /// Searched list: a main pane id, or [`QUEUE_PANE_ID`] /
     /// [`RECENT_PANE_ID`] for the global panel lists.
     pub pane: PaneId,
+    pub target: ListSearchTarget,
     pub query: String,
-    /// Ascending track indices, so membership is a binary search.
+    /// Ascending row or lyric-line indices, so membership is a binary search.
     pub matches: Vec<usize>,
+}
+
+impl ListSearch {
+    /// 1-based position of `current` in the matches, if it is one.
+    pub fn match_position(&self, current: Option<usize>) -> Option<usize> {
+        self.matches.binary_search(&current?).ok().map(|p| p + 1)
+    }
 }
 
 /// Which submenu of the context menu is currently expanded by hover.
@@ -323,7 +325,7 @@ impl MenuAnchor {
 #[allow(clippy::struct_excessive_bools)]
 pub struct ContextMenuState {
     pub anchor: MenuAnchor,
-    pub pos: TrackPos,
+    pub pos: ListPos,
     pub in_playlist: bool,
     pub is_trashed: bool,
     pub track: Track,
@@ -558,7 +560,7 @@ impl CardTarget {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DropTarget {
-    Track(TrackPos),
+    Track(ListPos),
     Playlist(usize),
     Library(usize),
     PlaylistAdd(usize),
@@ -576,17 +578,17 @@ pub enum DropTarget {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HoverTarget {
-    Track(TrackPos),
+    Track(ListPos),
     Card(Card),
     Playlist(usize),
     ServerPlaylist(crate::infrastructure::data::server_playlists::ServerPlaylistId),
     SearchHistory(usize),
-    Lyrics(LyricsPos),
+    Lyrics(ListPos),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pressed {
-    Track(TrackPos),
+    Track(ListPos),
     /// A drill-down card. `Some(pane)` when pressed inside a main-view pane,
     /// `None` for sidebar library rows (which target the focused pane).
     Card(Card, Option<PaneId>),
@@ -656,7 +658,7 @@ impl DragState {
     }
 
     /// The hovered track, if any — also the keyboard-navigation focus.
-    pub fn hovered_track(&self) -> Option<TrackPos> {
+    pub fn hovered_track(&self) -> Option<ListPos> {
         match self.hovered {
             Some(HoverTarget::Track(pos)) => Some(pos),
             _ => None,
@@ -665,7 +667,7 @@ impl DragState {
 
     /// The hovered lyric line, if any — also the keyboard-navigation focus
     /// while a lyrics view is active.
-    pub fn hovered_lyrics(&self) -> Option<LyricsPos> {
+    pub fn hovered_lyrics(&self) -> Option<ListPos> {
         match self.hovered {
             Some(HoverTarget::Lyrics(pos)) => Some(pos),
             _ => None,
@@ -783,11 +785,6 @@ impl DragState {
         }
     }
 
-    /// Set the hovered search-history entry (keyboard-navigation focus).
-    pub fn set_hovered_search_history(&mut self, index: usize) {
-        self.hovered = Some(HoverTarget::SearchHistory(index));
-    }
-
     /// Clear a hovered search-history entry without disturbing another hover.
     pub fn clear_hovered_search_history(&mut self) {
         if matches!(self.hovered, Some(HoverTarget::SearchHistory(_))) {
@@ -829,11 +826,7 @@ impl DragState {
     }
 
     pub fn cursor_interaction(&self) -> Option<iced::mouse::Interaction> {
-        if self.drag_active && self.pressed.is_some() {
-            Some(iced::mouse::Interaction::Grabbing)
-        } else {
-            None
-        }
+        (self.drag_active && self.pressed.is_some()).then_some(iced::mouse::Interaction::Grabbing)
     }
 
     pub fn clickable_cursor_interaction(&self) -> iced::mouse::Interaction {
@@ -874,15 +867,15 @@ mod tests {
 
     #[test]
     fn main_list_focus_is_remembered_per_pane() {
-        use crate::presentation::model::interaction::{DragState, HoverTarget, TrackPos};
+        use crate::presentation::model::interaction::{DragState, HoverTarget, ListPos};
         let mut drag = DragState::default();
-        drag.set_hovered(HoverTarget::Track(TrackPos::new(7, 0)));
-        drag.set_hovered(HoverTarget::Track(TrackPos::new(2, 1)));
+        drag.set_hovered(HoverTarget::Track(ListPos::new(7, 0)));
+        drag.set_hovered(HoverTarget::Track(ListPos::new(2, 1)));
         assert_eq!(drag.recall_focus(0), 7);
         assert_eq!(drag.recall_focus(1), 2);
         assert_eq!(drag.recall_focus(9), 0);
 
-        drag.set_hovered(HoverTarget::Track(TrackPos::new(3, QUEUE_PANE_ID)));
+        drag.set_hovered(HoverTarget::Track(ListPos::new(3, QUEUE_PANE_ID)));
         assert_eq!(drag.recall_focus(QUEUE_PANE_ID), 3);
 
         drag.forget_pane(0);
@@ -892,15 +885,15 @@ mod tests {
 
     #[test]
     fn lyric_hover_is_remembered_per_pane() {
-        use crate::presentation::model::interaction::{DragState, HoverTarget, LyricsPos};
+        use crate::presentation::model::interaction::{DragState, HoverTarget, ListPos};
         let mut drag = DragState::default();
-        drag.set_hovered(HoverTarget::Lyrics(LyricsPos::new(4, 0)));
-        drag.set_hovered(HoverTarget::Lyrics(LyricsPos::new(2, 1)));
+        drag.set_hovered(HoverTarget::Lyrics(ListPos::new(4, 0)));
+        drag.set_hovered(HoverTarget::Lyrics(ListPos::new(2, 1)));
         assert_eq!(drag.recall_lyric_focus(0), Some(4));
         assert_eq!(drag.recall_lyric_focus(1), Some(2));
         assert_eq!(drag.recall_lyric_focus(9), None);
 
-        drag.hover_ended(&HoverTarget::Lyrics(LyricsPos::new(2, 1)));
+        drag.hover_ended(&HoverTarget::Lyrics(ListPos::new(2, 1)));
         assert_eq!(drag.recall_lyric_focus(1), Some(2));
         drag.forget_pane(0);
         assert_eq!(drag.recall_lyric_focus(0), None);
@@ -973,10 +966,10 @@ mod tests {
     fn keyboard_hover_ignores_scroll_echoes_but_yields_to_mouse() {
         use std::time::{Duration, Instant};
 
-        use crate::presentation::model::interaction::{DragState, HoverTarget, TrackPos};
+        use crate::presentation::model::interaction::{DragState, HoverTarget, ListPos};
         let mut drag = DragState::default();
-        let keyboard = HoverTarget::Track(TrackPos::new(2, 0));
-        let echo = HoverTarget::Track(TrackPos::new(5, 0));
+        let keyboard = HoverTarget::Track(ListPos::new(2, 0));
+        let echo = HoverTarget::Track(ListPos::new(5, 0));
         drag.claim_keyboard_hover();
         drag.set_hovered(keyboard.clone());
         drag.hover_started(echo.clone());

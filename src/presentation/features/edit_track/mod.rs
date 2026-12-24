@@ -15,7 +15,7 @@ use crate::{
     infrastructure::{data::JsonFileStore, support::load_state::LoadState},
     presentation::{
         model::{
-            dialog::Dialog, interaction::TrackPos, pane::MANUAL_SEARCH_PANE_ID, EditManualSearch,
+            dialog::Dialog, interaction::ListPos, pane::MANUAL_SEARCH_PANE_ID, EditManualSearch,
             EditTrackState,
         },
         ui::ids::edit_manual_search_input_id,
@@ -40,7 +40,7 @@ impl MusicPlayer {
     /// Open the track-editing popup for the track at `pos`, seeding the
     /// working copy from the live track. Only one track is edited at a time
     /// (the right-clicked one), so multi-selection is ignored here.
-    pub fn open_edit_track(&mut self, pos: TrackPos) {
+    pub fn open_edit_track(&mut self, pos: ListPos) {
         let Some(track) = self.get_track_at(pos) else {
             return;
         };
@@ -364,7 +364,7 @@ mod tests {
             "Old Title",
             "Old Artist",
         )];
-        p.open_edit_track(TrackPos::new(0, QUEUE_PANE_ID));
+        p.open_edit_track(ListPos::new(0, QUEUE_PANE_ID));
         p
     }
 
@@ -495,7 +495,7 @@ mod tests {
         }
         // The list picks at most one result: the last pick wins.
         let pick = |p: &mut MusicPlayer, i: usize| {
-            p.toggle_selection(TrackPos::new(i, MANUAL_SEARCH_PANE_ID));
+            p.toggle_selection(ListPos::new(i, MANUAL_SEARCH_PANE_ID));
         };
         pick(&mut p, 0);
         pick(&mut p, 1);
@@ -515,7 +515,7 @@ mod tests {
     fn confirming_fills_fields_that_are_still_blank() {
         let mut p = MusicPlayer::new_with(config::Config::default());
         p.session.queue.tracks = vec![Track::default()];
-        p.open_edit_track(TrackPos::new(0, QUEUE_PANE_ID));
+        p.open_edit_track(ListPos::new(0, QUEUE_PANE_ID));
         p.edit_dialog_mut().unwrap().title = String::new();
         p.edit_dialog_mut().unwrap().artist = "Kept".into();
         open_manual_step(&mut p, ProviderId::YouTube);
@@ -582,10 +582,7 @@ mod tests {
             ]);
         }
         // The same "play from here" the queue and every list share.
-        let _ = p.update(Message::PlayTrackAt(TrackPos::new(
-            1,
-            MANUAL_SEARCH_PANE_ID,
-        )));
+        let _ = p.update(Message::PlayTrackAt(ListPos::new(1, MANUAL_SEARCH_PANE_ID)));
 
         assert_eq!(p.session.queue.tracks.len(), 2);
         assert_eq!(
@@ -618,7 +615,7 @@ mod tests {
         }));
         assert_eq!(
             p.drag.hovered_track(),
-            Some(TrackPos::new(0, MANUAL_SEARCH_PANE_ID))
+            Some(ListPos::new(0, MANUAL_SEARCH_PANE_ID))
         );
         let _ = p.update(Message::Shortcut(Shortcut::HoverMove {
             dir: 1,
@@ -626,7 +623,7 @@ mod tests {
         }));
         assert_eq!(
             p.drag.hovered_track(),
-            Some(TrackPos::new(1, MANUAL_SEARCH_PANE_ID))
+            Some(ListPos::new(1, MANUAL_SEARCH_PANE_ID))
         );
 
         // Ctrl+Space picks it, and only it.
@@ -646,7 +643,7 @@ mod tests {
             ]);
         }
         // Resolved through the virtual pane like any other list...
-        let pos = TrackPos::new(1, MANUAL_SEARCH_PANE_ID);
+        let pos = ListPos::new(1, MANUAL_SEARCH_PANE_ID);
         assert_eq!(p.get_track_at(pos).map(|t| t.title), Some("Second".into()));
         assert_eq!(p.track_count_in(MANUAL_SEARCH_PANE_ID), 2);
         // ...with one selection, and a right-click that keeps the popup open.
@@ -688,7 +685,7 @@ mod tests {
                 "Found Artist",
             )]);
         }
-        let pos = TrackPos::new(0, MANUAL_SEARCH_PANE_ID);
+        let pos = ListPos::new(0, MANUAL_SEARCH_PANE_ID);
         let _ = p.update(Message::TrackRightClicked(pos, Point::new(10.0, 20.0)));
 
         // The menu is the dialog slot, so the popup it covers is drawn from
@@ -714,7 +711,7 @@ mod tests {
                 "Found Artist",
             )]);
         }
-        let _ = p.update(Message::DragPress(Pressed::Track(TrackPos::new(
+        let _ = p.update(Message::DragPress(Pressed::Track(ListPos::new(
             0,
             MANUAL_SEARCH_PANE_ID,
         ))));
@@ -741,7 +738,7 @@ mod tests {
             None,
             vec!["yt-a".into(), "yt-b".into()],
         )];
-        p.open_edit_track(TrackPos::new(0, QUEUE_PANE_ID));
+        p.open_edit_track(ListPos::new(0, QUEUE_PANE_ID));
         p.edit_dialog_mut().unwrap().artist = "B, A, C".into();
 
         p.apply_edit_track();

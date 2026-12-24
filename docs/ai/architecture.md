@@ -77,7 +77,7 @@ src/
 - Everything else on `MusicPlayer` is process state: stores (config, playlists,
   library, trashbin, caches), channels (`result_tx`/`result_rx`,
   `media_event_*`, `media_update_tx`), `dialog: Option<Dialog>` (one overlay at a
-  time), `drag`, `bounds`, `track_list_search`, playback anchor
+  time), `drag`, `bounds`, `list_search`, playback anchor
   (`progress` + `progress_at` + `duration`), `selection_anchor`, `clipboard`,
   `dep_ops`, `translation_requests`, `server_playlist_writes`,
   `pending_server_renames`, the in-flight listening event and the throttled

@@ -14,7 +14,7 @@ use crate::{
         model::{
             custom_provider::CustomProviderField,
             interaction,
-            interaction::{ContextMenuFocus, DefaultCtxAction, TrackPos},
+            interaction::{ContextMenuFocus, DefaultCtxAction, ListPos},
             pane::{is_main_pane, PaneId},
             shortcut::Shortcut,
             CsvPreset, ImportCsvField, ImportMethod, ViewData, ViewKind,
@@ -67,8 +67,8 @@ pub enum Message {
     SearchScopeChanged(PaneId, crate::domain::catalog::SearchScope),
     SearchProviderChanged(PaneId, ProviderId),
     SearchLoadMore(PaneId),
-    SearchHistorySelected(PaneId, usize),
-    DeleteSearchHistory(PaneId, usize),
+    SearchHistorySelected(ListPos),
+    DeleteSearchHistory(ListPos),
     Browse(PaneId, ViewKind, ProviderId),
     /// Re-run the Home feed's provider fetches (cache still paints first).
     HomeRefresh(PaneId),
@@ -98,8 +98,8 @@ pub enum Message {
     ToggleLibrarySave(library::Card),
     ToggleLibraryExpanded,
 
-    TrackRightClicked(TrackPos, Point),
-    PlayTrackAt(TrackPos),
+    TrackRightClicked(ListPos, Point),
+    PlayTrackAt(ListPos),
     TogglePlayPause,
     NextTrack,
     PreviousTrack,
@@ -108,7 +108,7 @@ pub enum Message {
 
     CreatePlaylist,
     ToggleCurrentTrackLike,
-    ToggleTrackLike(TrackPos),
+    ToggleTrackLike(ListPos),
     SaveBrowseAsPlaylist(PaneId),
     OpenPalette,
     PaletteInput(String),
@@ -165,13 +165,14 @@ pub enum Message {
     ImportSelectFiles,
 
     /// Open the in-list search for a specific list. The keyboard shortcut
-    /// infers the list from the hovered track; buttons (which own no hovered
+    /// infers the list from the hovered row; buttons (which own no hovered
     /// row) name it directly.
     OpenTrackListSearch(PaneId),
-    TrackListSearchInput(String),
-    TrackListSearchNext,
-    TrackListSearchPrev,
-    TrackListSearchClose,
+    OpenLyricsSearch(PaneId),
+    ListSearchInput(String),
+    ListSearchNext,
+    ListSearchPrev,
+    ListSearchClose,
 
     ToggleQueue,
     SwitchQueueTab(QueueTab),
@@ -187,7 +188,7 @@ pub enum Message {
     LyricsEditorAction(PaneId, iced::widget::text_editor::Action),
     CopyLyrics(PaneId),
     PrimarySelectionChanged(String),
-    SelectLyricLine(PaneId, usize),
+    SelectLyricLine(ListPos),
     LyricNoteAction(PaneId, iced::widget::text_editor::Action),
     StartCustomLyricsEdit(PaneId),
     EditCustomLyrics(PaneId, String),
@@ -231,12 +232,12 @@ pub enum Message {
     CustomProviderCancel,
     CustomProviderDelete(u64),
 
-    ContextMenuPlayTrack(TrackPos),
+    ContextMenuPlayTrack(ListPos),
     ContextMenuHover(Option<ContextMenuFocus>),
     ContextMenuGoToArtist,
     ContextMenuGoToArtistProvider(ProviderId),
     ContextMenuDefault(DefaultCtxAction),
-    ContextMenuPlayViaProvider(ProviderId, TrackPos),
+    ContextMenuPlayViaProvider(ProviderId, ListPos),
     ContextMenuDownloadViaProvider(ProviderId),
     ContextMenuSongRadioProvider(ProviderId),
     ContextMenuArtistRadioProvider(ProviderId),
@@ -307,8 +308,6 @@ impl Message {
             | Message::SearchScopeChanged(pane, _)
             | Message::SearchProviderChanged(pane, _)
             | Message::SearchLoadMore(pane)
-            | Message::SearchHistorySelected(pane, _)
-            | Message::DeleteSearchHistory(pane, _)
             | Message::Browse(pane, _, _)
             | Message::ArtistSectionProviderChanged(pane, _, _)
             | Message::ArtistHeaderProviderChanged(pane, _)
@@ -319,7 +318,6 @@ impl Message {
             | Message::SelectLyricsTranslation(pane, _)
             | Message::LyricsEditorAction(pane, _)
             | Message::CopyLyrics(pane)
-            | Message::SelectLyricLine(pane, _)
             | Message::LyricNoteAction(pane, _)
             | Message::StartCustomLyricsEdit(pane)
             | Message::EditCustomLyrics(pane, _)
@@ -345,6 +343,7 @@ impl Message {
             | Message::CardRightClicked { pane, .. }
             | Message::SearchHistoryBoundsCaptured(pane, _)
             | Message::LyricsScrolled { pane, .. }
+            | Message::OpenLyricsSearch(pane)
             | Message::Scrolled(ScrollTarget::Cards(pane) | ScrollTarget::CardRow(pane, _), _) => {
                 Some(*pane)
             }
@@ -361,7 +360,10 @@ impl Message {
                 is_main_pane(pos.pane).then_some(pos.pane)
             }
             Message::HoverStart(interaction::HoverTarget::Lyrics(pos))
-            | Message::HoverEnd(interaction::HoverTarget::Lyrics(pos)) => Some(pos.pane),
+            | Message::HoverEnd(interaction::HoverTarget::Lyrics(pos))
+            | Message::SearchHistorySelected(pos)
+            | Message::DeleteSearchHistory(pos)
+            | Message::SelectLyricLine(pos) => Some(pos.pane),
             _ => None,
         }
     }
@@ -408,7 +410,7 @@ mod tests {
     #[test]
     fn pane_scoped_messages_report_their_pane() {
         let pane = 7;
-        let pos = TrackPos::new(0, pane);
+        let pos = ListPos::new(0, pane);
         let editor = || iced::widget::text_editor::Action::SelectAll;
         let scrolled = |target| Message::Scrolled(target, iced::Vector::ZERO);
         let messages = vec![
@@ -418,8 +420,8 @@ mod tests {
             Message::SearchScopeChanged(pane, SearchScope::Songs),
             Message::SearchProviderChanged(pane, ProviderId::YouTube),
             Message::SearchLoadMore(pane),
-            Message::SearchHistorySelected(pane, 0),
-            Message::DeleteSearchHistory(pane, 0),
+            Message::SearchHistorySelected(pos),
+            Message::DeleteSearchHistory(pos),
             Message::Browse(pane, ViewKind::Downloads, ProviderId::YouTube),
             Message::ArtistSectionProviderChanged(
                 pane,
@@ -436,7 +438,7 @@ mod tests {
             Message::RefreshLyrics(pane),
             Message::LyricsEditorAction(pane, editor()),
             Message::CopyLyrics(pane),
-            Message::SelectLyricLine(pane, 0),
+            Message::SelectLyricLine(pos),
             Message::LyricNoteAction(pane, editor()),
             Message::StartCustomLyricsEdit(pane),
             Message::EditCustomLyrics(pane, String::new()),
@@ -450,6 +452,7 @@ mod tests {
             Message::NavigateTo(pane, ViewData::default()),
             Message::SaveBrowseAsPlaylist(pane),
             Message::OpenTrackListSearch(pane),
+            Message::OpenLyricsSearch(pane),
             Message::NavigateBack(pane),
             Message::NavigateForward(pane),
             Message::SplitHorizontal(pane),
@@ -506,11 +509,11 @@ mod tests {
         let scrolled = |target| Message::Scrolled(target, iced::Vector::ZERO);
         // Queue/recent rows live in the global panel and carry no real pane.
         assert_eq!(
-            Message::PlayTrackAt(TrackPos::new(0, QUEUE_PANE_ID)).pane(),
+            Message::PlayTrackAt(ListPos::new(0, QUEUE_PANE_ID)).pane(),
             None
         );
         assert_eq!(
-            Message::PlayTrackAt(TrackPos::new(0, RECENT_PANE_ID)).pane(),
+            Message::PlayTrackAt(ListPos::new(0, RECENT_PANE_ID)).pane(),
             None
         );
         assert_eq!(scrolled(ScrollTarget::Tracks(QUEUE_PANE_ID)).pane(), None);

@@ -24,7 +24,7 @@ use crate::presentation::model::{message::Message, pane::PaneDir};
 /// are resolved here; only live state is left to `update`.
 #[derive(Debug, Clone, Copy)]
 pub enum Shortcut {
-    OpenTrackSearch,
+    OpenListSearch,
     OpenPalette,
     OpenPlaylistPicker,
     FocusSearch,
@@ -99,7 +99,7 @@ pub fn match_main(event: Event, status: Status, _window: window::Id) -> Option<M
     let (ctrl, alt, shift) = mods(modifiers);
     let s = |v: Shortcut| Some(Message::Shortcut(v));
     match code {
-        Code::KeyF if ctrl && !alt => s(Shortcut::OpenTrackSearch),
+        Code::KeyF if ctrl && !alt => s(Shortcut::OpenListSearch),
         Code::KeyK if ctrl && !alt => s(Shortcut::OpenPlaylistPicker),
         Code::KeyP if ctrl && !alt => s(Shortcut::OpenPalette),
         Code::Slash if !ctrl && !alt && !shift => s(Shortcut::FocusSearch),

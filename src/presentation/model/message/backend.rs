@@ -5,7 +5,7 @@ use crate::{
     infrastructure::{lyrics::Lyrics, support::deps::DepKind},
     presentation::{
         features::updates::VersionCheckOutcome,
-        model::{import::ImportMethod, interaction::TrackPos, pane::PaneId},
+        model::{import::ImportMethod, interaction::ListPos, pane::PaneId},
     },
 };
 
@@ -97,7 +97,7 @@ pub enum BackendResult {
         rid: u64,
         /// Where the track was selected from, so the resolved provider id can
         /// be written back into the source list (search/playlist/queue).
-        pos: TrackPos,
+        pos: ListPos,
         /// Whether the resolved track should be played (true) or downloaded
         /// (false) once its id is known.
         play: bool,

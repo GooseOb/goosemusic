@@ -370,7 +370,7 @@ impl CommandId {
             Self::PreviousPlaylist => Message::Shortcut(Shortcut::CyclePlaylist(-1)),
             Self::NextPlaylist => Message::Shortcut(Shortcut::CyclePlaylist(1)),
             Self::FocusSearch => Message::Shortcut(Shortcut::FocusSearch),
-            Self::FindInList => Message::Shortcut(Shortcut::OpenTrackSearch),
+            Self::FindInList => Message::Shortcut(Shortcut::OpenListSearch),
             Self::RunSearch => Message::Shortcut(Shortcut::ExecuteSearch),
             Self::SplitSideBySide => Message::SplitHorizontal(pane),
             Self::SplitStacked => Message::SplitVertical(pane),

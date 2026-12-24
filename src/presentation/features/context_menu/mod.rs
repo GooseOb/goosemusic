@@ -10,7 +10,7 @@ use crate::{
         features::operation::CaptureContextMenu,
         model::{
             dialog::Dialog,
-            interaction::{CardMenuState, ContextMenuState, MenuAnchor, TrackPos},
+            interaction::{CardMenuState, ContextMenuState, ListPos, MenuAnchor},
             pane::{is_main_pane, PaneId},
             Message, ViewKind,
         },
@@ -23,11 +23,11 @@ impl MusicPlayer {
     /// Open the context menu for `pos` anchored at `point` (absolute window
     /// coordinates), instead of the live cursor. Used by the keyboard
     /// shortcuts, which anchor at the center of the hovered row.
-    pub fn show_context_menu_at(&mut self, pos: TrackPos, point: Point) -> Task<Message> {
+    pub fn show_context_menu_at(&mut self, pos: ListPos, point: Point) -> Task<Message> {
         let Some(track) = self.get_track_at(pos) else {
             return Task::none();
         };
-        let TrackPos { index, pane } = pos;
+        let ListPos { index, pane } = pos;
         let in_playlist = is_main_pane(pane)
             && match &self.view_data_in(pane).kind {
                 ViewKind::Playlist(_) => true,
@@ -222,8 +222,8 @@ impl MusicPlayer {
         self.create_playlist_from_card(&item, self.playlists.playlists.len())
     }
 
-    pub(crate) fn track_center_point(&self, pos: TrackPos) -> Option<Point> {
-        let TrackPos { index, pane } = pos;
+    pub(crate) fn track_center_point(&self, pos: ListPos) -> Option<Point> {
+        let ListPos { index, pane } = pos;
         let geo = self.bounds.list_geo(pane)?;
         let scroll = geo.translation_y + self.track_host_scroll(pane);
         let visual_index = index - crate::presentation::update::pane_first_index(pane).min(index);

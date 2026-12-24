@@ -12,7 +12,7 @@ use crate::{
     domain::library::Track,
     presentation::{
         model::{
-            interaction::TrackPos,
+            interaction::ListPos,
             pane::{is_main_pane, PaneId},
             Message, MusicPlayer, ViewData,
         },
@@ -42,7 +42,7 @@ pub(crate) fn view_track_list<'a>(
     virtual_scrollable(tracks.len(), pane, player, |i| {
         view_track_row_inner(
             &tracks[i],
-            TrackPos::new(i + index_offset, pane),
+            ListPos::new(i + index_offset, pane),
             player,
             show_album,
             show_plays,

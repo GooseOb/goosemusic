@@ -293,6 +293,7 @@ pub struct Strings {
 
     pub find_in_list: &'static str,
     pub find_in_list_button: &'static str,
+    pub find_in_lyrics: &'static str,
     pub scope_songs: &'static str,
     pub scope_videos: &'static str,
     pub scope_artists: &'static str,

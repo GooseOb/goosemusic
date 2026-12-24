@@ -77,7 +77,7 @@ pub fn bg_toast(is_error: bool) -> impl Fn(&AppTheme) -> container::Style + 'sta
             border: border::Border {
                 color: border_color,
                 width: 2.0,
-                radius: border::Radius::from(theme::RADIUS_MD),
+                radius: theme::RADIUS_MD.into(),
             },
             ..Default::default()
         }
@@ -86,30 +86,25 @@ pub fn bg_toast(is_error: bool) -> impl Fn(&AppTheme) -> container::Style + 'sta
 
 pub fn fg_secondary() -> impl Fn(&AppTheme) -> text::Style + 'static {
     |theme| text::Style {
-        color: theme.palette.fg_secondary.into(),
+        color: Some(theme.palette.fg_secondary),
     }
 }
 
 pub fn fg_accent() -> impl Fn(&AppTheme) -> text::Style + 'static {
     |theme| text::Style {
-        color: theme.palette.fg_accent.into(),
+        color: Some(theme.palette.fg_accent),
     }
 }
 
 pub fn fg_danger() -> impl Fn(&AppTheme) -> text::Style + 'static {
     |theme| text::Style {
-        color: theme.palette.danger.into(),
+        color: Some(theme.palette.danger),
     }
 }
 
 pub fn fg_tab(active: bool) -> impl Fn(&AppTheme) -> text::Style + 'static {
     move |theme| text::Style {
-        color: if active {
-            theme.palette.fg
-        } else {
-            theme.palette.fg_secondary
-        }
-        .into(),
+        color: Some(emphasis_fg(&theme.palette, active)),
     }
 }
 
@@ -248,7 +243,7 @@ pub fn button_style_list_item(
                 p.bg_secondary
             })
         },
-        move |p, _| if active { p.fg } else { p.fg_secondary },
+        move |p, _| emphasis_fg(p, active),
         theme::RADIUS_SM,
     )
 }
@@ -312,31 +307,49 @@ pub fn button_style_panel_item(
                 None
             }
         },
-        move |p, hot| {
-            if active || hover_override.unwrap_or(hot) {
-                p.fg
-            } else {
-                p.fg_secondary
-            }
-        },
+        move |p, hot| emphasis_fg(p, active || hover_override.unwrap_or(hot)),
         theme::RADIUS_MD,
     )
+}
+
+pub fn button_style_lyric_item(
+    active: bool,
+    hovered: bool,
+    is_match: bool,
+) -> impl Fn(&AppTheme, button::Status) -> button::Style + 'static {
+    let base = button_style_panel_item(active, Some(hovered));
+    move |theme, status| {
+        let mut style = base(theme, status);
+        if is_match {
+            style.border.color = if active || hovered {
+                theme.palette.accent
+            } else {
+                theme.palette.fg_muted
+            };
+            style.border.width = 1.0;
+        }
+        style
+    }
+}
+
+fn emphasis_fg(p: &Palette, emphasized: bool) -> Color {
+    if emphasized {
+        p.fg
+    } else {
+        p.fg_secondary
+    }
 }
 
 pub fn button_style_hist() -> impl Fn(&AppTheme, button::Status) -> button::Style + 'static {
     button_style(
         |p, hot| hot.then(|| p.fg.scale_alpha(0.15)),
-        |p, hot| if hot { p.fg } else { p.fg_secondary },
+        emphasis_fg,
         theme::RADIUS_SM,
     )
 }
 
 pub fn button_style_album() -> impl Fn(&AppTheme, button::Status) -> button::Style + 'static {
-    button_style(
-        |_, _| None,
-        |p, hot| if hot { p.fg } else { p.fg_secondary },
-        0.0,
-    )
+    button_style(|_, _| None, emphasis_fg, 0.0)
 }
 
 pub fn scroll_padding() -> iced::Padding {

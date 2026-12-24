@@ -206,6 +206,7 @@ pub const STRINGS: Strings = Strings {
 
     find_in_list: "Buscar en la lista…",
     find_in_list_button: "Buscar en la lista",
+    find_in_lyrics: "Buscar en la letra…",
     scope_songs: "Canciones",
     scope_videos: "Vídeos",
     scope_artists: "Artistas",

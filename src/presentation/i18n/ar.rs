@@ -204,6 +204,7 @@ pub const STRINGS: Strings = Strings {
 
     find_in_list: "بحث في القائمة…",
     find_in_list_button: "بحث في القائمة",
+    find_in_lyrics: "بحث في الكلمات…",
     scope_songs: "أغاني",
     scope_videos: "فيديوهات",
     scope_artists: "فنانون",

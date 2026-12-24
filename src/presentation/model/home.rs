@@ -48,7 +48,7 @@ impl HomeData {
 }
 
 /// Where a pressed home track comes from. Home tiles are not part of the
-/// pane's track list, so they carry their own source instead of a `TrackPos`.
+/// pane's track list, so they carry their own source instead of a `ListPos`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HomeTrackSource {
     Recent,

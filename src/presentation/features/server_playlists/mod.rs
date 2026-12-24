@@ -28,7 +28,7 @@ use crate::{
     },
     presentation::{
         model::{pane::PaneId, ViewKind},
-        update::{BackendResult, Message, MusicPlayer, TrackPos},
+        update::{BackendResult, ListPos, Message, MusicPlayer},
     },
 };
 
@@ -242,7 +242,7 @@ impl MusicPlayer {
         if self.track_count_in(pane) == 0 {
             return Task::none();
         }
-        self.handle_play_track(TrackPos::new(0, pane));
+        self.handle_play_track(ListPos::new(0, pane));
         Task::none()
     }
 }

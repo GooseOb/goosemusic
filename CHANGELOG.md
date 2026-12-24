@@ -10,10 +10,13 @@ auto-generated compare link below it.
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-24
+
 ### Added
 
 - "Find in list" button in playlist-like views and queue tab.
 - Keyboard navigation inside the lyrics view similar to tracklist navigation.
+- Local search in lyrics view (Ctrl+F or search button).
 - Ctrl+C to copy the active lyric.
 
 ### Fixed
@@ -367,7 +370,8 @@ Plain lyrics are now displayed correctly when synced lyrics are not available.
 - Clearing non-main list selection on navigation.
 - Selection ordering; Ctrl+C / Ctrl+V now respect the hovered list.
 
-[Unreleased]: https://github.com/GooseOb/music_plr/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/GooseOb/music_plr/compare/v1.9.1...HEAD
+[1.9.1]: https://github.com/GooseOb/music_plr/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/GooseOb/music_plr/compare/v1.8.3...v1.9.0
 [1.8.3]: https://github.com/GooseOb/music_plr/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/GooseOb/music_plr/compare/v1.8.1...v1.8.2

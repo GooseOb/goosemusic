@@ -68,12 +68,12 @@ restores the selected period.
 
 ## Lists are addressed by `PaneId`
 
-`TrackPos { index, pane }` (`presentation/model/interaction.rs`) travels as one value — an index
-is only meaningful against its list. It is carried by row messages
-(`TrackRightClicked`, `PlayTrackAt`, `ContextMenuPlayTrack`), `DragState`'s
+`ListPos { index, pane }` (`presentation/model/interaction.rs`) travels as one value — an index
+is only meaningful against its list (a track list or a lyrics view's lines). It is carried by row
+messages (`TrackRightClicked`, `PlayTrackAt`, `ContextMenuPlayTrack`), `DragState`'s
 `pressed` (`Pressed::Track`), `last_click`, `selection_anchor`, and the
 `get_track_at`/`toggle_selection` accessors. Navigation messages for virtual rows
-resolve `session.focused`. Pass `TrackPos`, never a loose `(usize, PaneId)`.
+resolve `session.focused`. Pass `ListPos`, never a loose `(usize, PaneId)`.
 
 Selection and list access (`presentation/features/selection.rs`) are keyed by pane alone:
 `selection_in`, `toggle_selection`, `clear_selection`, `view_tracks_in`,
@@ -84,6 +84,23 @@ vanish under a stale row message. When the current track changes, the queue
 selection is remapped to keep pointing at the same rows: advancing drops the
 now-playing selection and shifts the rest down (`remap_removed_indices`), going
 back inserts at index 0 and shifts the rest up (`remap_reinserted_indices`).
+
+## In-list search
+
+`ListSearch` (`presentation/model/interaction.rs`) backs both track-list and
+lyrics find bars: `ListSearchTarget` names the searched list (`Tracks` or
+`Lyrics`, with the owning pane), and `matches` holds ascending indices for
+binary-search membership. `view_list_search` (`presentation/ui/widgets/list_search.rs`)
+draws the shared close / input / match counter / prev / next row under one
+`LIST_SEARCH_ID` (only one search can be open at a time); callers name the
+target and which panes may show it, `list_search_current_index` supplies the
+hovered row, and `ListSearch::match_position` computes the shared 1-based match
+position by binary search. `handle_list_search_input`
+and `handle_list_search_step` in `presentation/features/input.rs` share the
+`FuzzyQuery` matching, hover anchoring and wrap-around stepping over `matches`;
+`reconcile_lyrics_search` drops a lyrics search whose view no longer supports
+it and refreshes matches when lines change. View transitions and entering a
+lyrics editor close a pane's list search.
 
 ## Text selection and PRIMARY
 
@@ -126,7 +143,7 @@ Accessors `hovered_track()`/`set_hovered*`, cleanup via `cleanup()`.
 
 ## Menus
 
-`ContextMenuState` (`Dialog::ContextMenu`) is `pos: TrackPos` plus selection-aware
+`ContextMenuState` (`Dialog::ContextMenu`) is `pos: ListPos` plus selection-aware
 `target_indices`: operations apply to the whole selection when the right-clicked
 track is selected, otherwise to that track only, while "Play"/radio target only
 it. `Recent` rows come from the recently-played store. Right-click focuses the
@@ -311,7 +328,7 @@ Home; `ViewKind::default()` stays `Search`.
 ## Edit Track popup
 
 `presentation/features/edit_track/mod.rs`. `EditTrackState` is the working copy (title/artist
-line/source + the original track at its `TrackPos`); the automatic "Find" merges a
+line/source + the original track at its `ListPos`); the automatic "Find" merges a
 resolved identity via `EditTrackProviderResolved`/`EditTrackProviderError`.
 
 "Manual search" opens `EditManualSearch` (provider, scope, query,

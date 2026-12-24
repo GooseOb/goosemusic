@@ -7,16 +7,73 @@ pub(crate) mod test_support;
 use iced::{widget::operation, Task};
 
 use crate::{
-    infrastructure::{data::JsonFileStore, support::load_state::LoadState},
+    infrastructure::{data::JsonFileStore, lyrics::LyricLine, support::load_state::LoadState},
     presentation::{
         model::{
-            interaction::{HoverTarget, LyricsPos},
+            interaction::{HoverTarget, ListPos},
             pane::PaneId,
             LyricsData, LyricsViewMode, Message, ViewData, ViewKind,
         },
         update::{BackendResult, MusicPlayer},
     },
 };
+
+#[derive(Clone, Copy)]
+pub(crate) enum DisplayedLine<'a> {
+    Plain {
+        index: usize,
+        text: &'a str,
+    },
+    Synced {
+        index: usize,
+        text: &'a str,
+        time: f32,
+    },
+}
+
+impl<'a> DisplayedLine<'a> {
+    pub(crate) fn index(self) -> usize {
+        match self {
+            Self::Plain { index, .. } | Self::Synced { index, .. } => index,
+        }
+    }
+
+    pub(crate) fn text(self) -> &'a str {
+        match self {
+            Self::Plain { text, .. } | Self::Synced { text, .. } => text,
+        }
+    }
+}
+
+enum DisplayedLines<'a> {
+    Plain(std::iter::Enumerate<std::slice::Iter<'a, String>>),
+    Synced(std::iter::Enumerate<std::slice::Iter<'a, LyricLine>>),
+    Empty,
+}
+
+impl<'a> Iterator for DisplayedLines<'a> {
+    type Item = DisplayedLine<'a>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Plain(lines) => lines.next().map(|(index, line)| DisplayedLine::Plain {
+                index,
+                text: line.as_str(),
+            }),
+            Self::Synced(lines) => loop {
+                let (index, line) = lines.next()?;
+                if let Some(time) = line.time {
+                    return Some(DisplayedLine::Synced {
+                        index,
+                        text: line.text.as_str(),
+                        time,
+                    });
+                }
+            },
+            Self::Empty => None,
+        }
+    }
+}
 
 impl MusicPlayer {
     pub fn handle_show_lyrics(&mut self, pane: PaneId) -> Task<Message> {
@@ -167,18 +224,6 @@ impl MusicPlayer {
         self.refresh_note_editor(pane);
     }
 
-    pub fn select_lyric_line(&mut self, pane: PaneId, idx: usize) -> Task<Message> {
-        self.flush_note_draft(pane);
-        let text = if let Some(data) = self.lyrics_in_mut(pane) {
-            data.state.picked_line = Some(idx);
-            data.state.plain_lines.get(idx).cloned().unwrap_or_default()
-        } else {
-            String::new()
-        };
-        self.refresh_note_editor(pane);
-        self.publish_primary_selection(text)
-    }
-
     /// Text of the highlighted line in a plain or synced lyrics view.
     pub(crate) fn active_lyric_text(&self, pane: PaneId) -> Option<String> {
         let data = self.lyrics_in(pane)?;
@@ -203,39 +248,58 @@ impl MusicPlayer {
         iced::clipboard::write(text)
     }
 
-    /// Line indices the keyboard hover can visit in `pane`'s lyrics view.
-    pub(crate) fn lyric_hover_indices(&self, pane: PaneId) -> Vec<usize> {
+    pub(crate) fn lyric_search_supported(&self, pane: PaneId) -> bool {
+        self.lyrics_in(pane).is_some_and(|data| {
+            !data.state.editing
+                && matches!(data.mode, LyricsViewMode::Plain | LyricsViewMode::Synced)
+        })
+    }
+
+    /// Displayed lyric lines in `pane`, paired with their line indices. This is
+    /// the single source of truth for the lyrics view, keyboard hover and
+    /// in-lyrics search.
+    pub(crate) fn lyric_displayed_lines(
+        &self,
+        pane: PaneId,
+    ) -> impl Iterator<Item = DisplayedLine<'_>> + '_ {
         let Some(data) = self.lyrics_in(pane) else {
-            return Vec::new();
+            return DisplayedLines::Empty;
         };
         match data.mode {
-            LyricsViewMode::Plain => (0..data.state.plain_lines.len()).collect(),
-            LyricsViewMode::Synced => data.state.displayed_lyrics().map_or_default(|lyrics| {
-                lyrics
-                    .lines
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, line)| line.time.is_some())
-                    .map(|(i, _)| i)
-                    .collect()
-            }),
-            LyricsViewMode::Selectable => Vec::new(),
+            LyricsViewMode::Plain => {
+                DisplayedLines::Plain(data.state.plain_lines.iter().enumerate())
+            }
+            LyricsViewMode::Synced => match data.state.displayed_lyrics() {
+                Some(lyrics) if lyrics.has_timed() => {
+                    DisplayedLines::Synced(lyrics.lines.iter().enumerate())
+                }
+                Some(_) => DisplayedLines::Plain(data.state.plain_lines.iter().enumerate()),
+                None => DisplayedLines::Empty,
+            },
+            LyricsViewMode::Selectable => DisplayedLines::Empty,
         }
     }
 
     /// Line to park the keyboard hover on when a lyrics view takes focus:
     /// the line last hovered there, still valid for the displayed lyrics.
     pub(crate) fn lyrics_entry_index(&self, pane: PaneId) -> usize {
-        let indices = self.lyric_hover_indices(pane);
+        let exists = |index: usize| {
+            self.lyric_displayed_lines(pane)
+                .any(|line| line.index() == index)
+        };
         let active = self
             .lyrics_in(pane)
             .and_then(|data| data.state.note_target(data.mode))
             .or_else(|| self.lyrics_active(pane).map(|(index, _)| index));
         self.drag
             .recall_lyric_focus(pane)
-            .filter(|index| indices.contains(index))
-            .or(active.filter(|index| indices.contains(index)))
-            .or_else(|| indices.first().copied())
+            .filter(|&index| exists(index))
+            .or_else(|| active.filter(|&index| exists(index)))
+            .or_else(|| {
+                self.lyric_displayed_lines(pane)
+                    .next()
+                    .map(DisplayedLine::index)
+            })
             .unwrap_or(0)
     }
 
@@ -245,28 +309,35 @@ impl MusicPlayer {
         let Some(pos) = self.drag.hovered_lyrics().filter(|pos| pos.pane == pane) else {
             return;
         };
-        let indices = self.lyric_hover_indices(pane);
-        if indices.contains(&pos.index) {
+        if self
+            .lyric_displayed_lines(pane)
+            .any(|line| line.index() == pos.index)
+        {
             return;
         }
-        if indices.is_empty() {
+        if self.lyric_displayed_lines(pane).next().is_none() {
             self.drag.hovered = None;
         } else {
             let index = self.lyrics_entry_index(pane);
             self.drag
-                .set_hovered(HoverTarget::Lyrics(LyricsPos::new(index, pane)));
+                .set_hovered(HoverTarget::Lyrics(ListPos::new(index, pane)));
         }
     }
 
+    pub(crate) fn revalidate_lyrics_view(&mut self, pane: PaneId) {
+        self.reconcile_lyrics_search(pane);
+        self.revalidate_lyrics_hover(pane);
+    }
+
     /// The pane's lyric hover after moving it off a stale index, if any.
-    pub(crate) fn revalidated_lyric_hover(&mut self, pane: PaneId) -> Option<LyricsPos> {
+    pub(crate) fn revalidated_lyric_hover(&mut self, pane: PaneId) -> Option<ListPos> {
         self.revalidate_lyrics_hover(pane);
         self.drag.hovered_lyrics().filter(|pos| pos.pane == pane)
     }
 
     /// Enter on the hovered line makes it active; in plain mode a second
     /// press on the same line clears the pick.
-    pub(crate) fn toggle_active_lyric(&mut self, pos: LyricsPos) -> Task<Message> {
+    pub(crate) fn toggle_active_lyric(&mut self, pos: ListPos) -> Task<Message> {
         let pos = self.revalidated_lyric_hover(pos.pane).unwrap_or(pos);
         let Some(data) = self.lyrics_in(pos.pane) else {
             return Task::none();
@@ -280,7 +351,19 @@ impl MusicPlayer {
                     self.refresh_note_editor(pos.pane);
                     Task::none()
                 } else {
-                    self.select_lyric_line(pos.pane, pos.index)
+                    self.flush_note_draft(pos.pane);
+                    let text = if let Some(data) = self.lyrics_in_mut(pos.pane) {
+                        data.state.picked_line = Some(pos.index);
+                        data.state
+                            .plain_lines
+                            .get(pos.index)
+                            .cloned()
+                            .unwrap_or_default()
+                    } else {
+                        String::new()
+                    };
+                    self.refresh_note_editor(pos.pane);
+                    self.publish_primary_selection(text)
                 }
             }
             LyricsViewMode::Synced => {
@@ -321,7 +404,7 @@ impl MusicPlayer {
         data.state.viewport = None;
         self.sync_lyrics_editor(pane);
         self.sync_note_editor(pane);
-        self.revalidate_lyrics_hover(pane);
+        self.revalidate_lyrics_view(pane);
         if mode == LyricsViewMode::Synced {
             self.scroll_lyrics_to_active(pane)
         } else {
@@ -448,7 +531,7 @@ impl MusicPlayer {
         self.flush_note_draft(pane);
         self.reset_lyrics_provider(pane, provider);
         self.ensure_lyrics_for_current(pane);
-        self.revalidate_lyrics_hover(pane);
+        self.revalidate_lyrics_view(pane);
     }
 
     /// Refetch the selected network provider's lyrics for the current track,
@@ -464,7 +547,7 @@ impl MusicPlayer {
         }
         self.flush_note_draft(pane);
         self.ensure_lyrics_for_current_with(pane, true);
-        self.revalidate_lyrics_hover(pane);
+        self.revalidate_lyrics_view(pane);
     }
 
     /// Switch every open lyrics pane off a provider that was just disabled,
@@ -480,6 +563,7 @@ impl MusicPlayer {
             }
             self.reset_lyrics_provider(pane, default);
             self.ensure_lyrics_for_current(pane);
+            self.revalidate_lyrics_view(pane);
         }
     }
 
@@ -547,6 +631,7 @@ impl MusicPlayer {
         state.loading_translation = None;
         data.refresh_displayed_lyrics();
         self.sync_lyrics_editor(pane);
+        self.revalidate_lyrics_view(pane);
         self.scroll_lyrics_to_active(pane)
     }
 
@@ -556,6 +641,7 @@ impl MusicPlayer {
             return;
         };
         let track_id = track.cache_key();
+        self.close_list_search_in(pane);
         self.flush_note_draft(pane);
         let Some(data) = self.lyrics_in_mut(pane) else {
             return;
@@ -577,6 +663,7 @@ impl MusicPlayer {
             return;
         };
         let content = iced::widget::text_editor::Content::with_text(&entry.to_edit_text());
+        self.close_list_search_in(pane);
         self.flush_note_draft(pane);
         let Some(data) = self.lyrics_in_mut(pane) else {
             return;
@@ -598,6 +685,7 @@ impl MusicPlayer {
         if let Some(data) = self.lyrics_in_mut(pane) {
             data.apply_lyrics(&track_id, entry, Some(name), custom_names);
         }
+        self.revalidate_lyrics_view(pane);
         self.scroll_lyrics_to_active(pane)
     }
 
@@ -632,6 +720,7 @@ impl MusicPlayer {
         if let Some(data) = self.lyrics_in_mut(pane) {
             data.apply_lyrics(&track_id, lyrics, Some(name), custom_names);
         }
+        self.revalidate_lyrics_view(pane);
         self.notify(self.strings.lyrics_saved);
         self.scroll_lyrics_to_active(pane)
     }
@@ -663,7 +752,7 @@ impl MusicPlayer {
             data.reset_lyrics();
         }
         self.ensure_lyrics_for_current(pane);
-        self.revalidate_lyrics_hover(pane);
+        self.revalidate_lyrics_view(pane);
         self.notify(self.strings.lyrics_deleted);
     }
 
@@ -784,7 +873,7 @@ impl MusicPlayer {
                 data.reset_lyrics();
             }
             self.ensure_lyrics_for_current(pane);
-            self.revalidate_lyrics_hover(pane);
+            self.revalidate_lyrics_view(pane);
         }
     }
 }
@@ -1041,7 +1130,7 @@ mod tests {
     #[test]
     fn ctrl_c_copies_the_active_lyric_when_lyrics_is_hovered() {
         use crate::presentation::model::{
-            interaction::{HoverTarget, LyricsPos},
+            interaction::{HoverTarget, ListPos},
             Shortcut,
         };
 
@@ -1058,7 +1147,7 @@ mod tests {
             state.picked_line = Some(0);
             state.scrolled_to = Some(0);
             p.drag
-                .set_hovered(HoverTarget::Lyrics(LyricsPos::new(0, pane)));
+                .set_hovered(HoverTarget::Lyrics(ListPos::new(0, pane)));
 
             p.clipboard = vec![track("sentinel")];
             let _ = p.apply_shortcut(Shortcut::CopySelection);
@@ -1069,7 +1158,7 @@ mod tests {
     #[test]
     fn ctrl_c_copies_the_queue_selection_when_the_queue_is_hovered() {
         use crate::presentation::model::{
-            interaction::{HoverTarget, TrackPos},
+            interaction::{HoverTarget, ListPos},
             pane::QUEUE_PANE_ID,
             Shortcut,
         };
@@ -1080,7 +1169,7 @@ mod tests {
         p.session.queue.tracks = vec![track("q0"), track("q1"), track("q2")];
         p.queue_selected_indices = vec![2];
         p.drag
-            .set_hovered(HoverTarget::Track(TrackPos::new(2, QUEUE_PANE_ID)));
+            .set_hovered(HoverTarget::Track(ListPos::new(2, QUEUE_PANE_ID)));
 
         let _ = p.apply_shortcut(Shortcut::CopySelection);
 
@@ -1103,21 +1192,21 @@ mod tests {
 
     #[test]
     fn a_stale_lyric_hover_is_reparked_when_lyrics_change() {
-        use crate::presentation::model::{interaction::LyricsPos, Shortcut};
+        use crate::presentation::model::{interaction::ListPos, Shortcut};
 
         let mut p = player();
         let pane = p.session.focused;
         open_lyrics(&mut p, pane, LyricsViewMode::Plain);
         set_plain(&mut p, pane, &["a", "b", "c"]);
-        let _ = p.move_hovered_lyrics(pane, 2);
-        assert_eq!(p.drag.hovered_lyrics(), Some(LyricsPos::new(2, pane)));
+        let _ = p.move_hovered_lyrics(ListPos::new(2, pane));
+        assert_eq!(p.drag.hovered_lyrics(), Some(ListPos::new(2, pane)));
 
         set_plain(&mut p, pane, &["x", "y"]);
         let _ = p.apply_shortcut(Shortcut::HoverMove {
             dir: 1,
             extend: false,
         });
-        assert_eq!(p.drag.hovered_lyrics(), Some(LyricsPos::new(1, pane)));
+        assert_eq!(p.drag.hovered_lyrics(), Some(ListPos::new(1, pane)));
     }
 
     #[test]
@@ -1127,24 +1216,24 @@ mod tests {
         open_lyrics(&mut p, pane, LyricsViewMode::Plain);
         set_plain(&mut p, pane, &["a", "b", "c"]);
 
-        let _ = p.move_hovered_lyrics(pane, 2);
+        let _ = p.move_hovered_lyrics(ListPos::new(2, pane));
         p.drag.hovered = None;
         assert_eq!(p.lyrics_entry_index(pane), 2);
 
-        let _ = p.move_hovered_lyrics(pane, 9);
+        let _ = p.move_hovered_lyrics(ListPos::new(9, pane));
         p.drag.hovered = None;
         assert_eq!(p.lyrics_entry_index(pane), 0);
     }
 
     #[test]
     fn enter_toggles_the_hovered_plain_line_as_active() {
-        use crate::presentation::model::interaction::LyricsPos;
+        use crate::presentation::model::interaction::ListPos;
 
         let mut p = player();
         let pane = p.session.focused;
         open_lyrics(&mut p, pane, LyricsViewMode::Plain);
         set_plain(&mut p, pane, &["a", "b", "c"]);
-        let pos = LyricsPos::new(1, pane);
+        let pos = ListPos::new(1, pane);
 
         let _ = p.toggle_active_lyric(pos);
         assert_eq!(p.lyrics_in(pane).unwrap().state.picked_line, Some(1));
@@ -1154,8 +1243,25 @@ mod tests {
     }
 
     #[test]
+    fn clicking_a_plain_line_toggles_it_active_like_enter() {
+        use crate::presentation::model::interaction::ListPos;
+
+        let mut p = player();
+        let pane = p.session.focused;
+        open_lyrics(&mut p, pane, LyricsViewMode::Plain);
+        set_plain(&mut p, pane, &["a", "b", "c"]);
+        let pos = ListPos::new(1, pane);
+
+        let _ = p.update(Message::SelectLyricLine(pos));
+        assert_eq!(p.lyrics_in(pane).unwrap().state.picked_line, Some(1));
+
+        let _ = p.update(Message::SelectLyricLine(pos));
+        assert_eq!(p.lyrics_in(pane).unwrap().state.picked_line, None);
+    }
+
+    #[test]
     fn enter_on_a_hovered_synced_line_seeks_to_it() {
-        use crate::presentation::model::interaction::LyricsPos;
+        use crate::presentation::model::interaction::ListPos;
 
         let mut p = player();
         let pane = p.session.focused;
@@ -1163,7 +1269,7 @@ mod tests {
         open_lyrics(&mut p, pane, LyricsViewMode::Synced);
         set_timed(&mut p, pane, &[0.0, 10.0, 20.0], &["a", "b", "c"]);
 
-        let _ = p.toggle_active_lyric(LyricsPos::new(2, pane));
+        let _ = p.toggle_active_lyric(ListPos::new(2, pane));
 
         assert!((p.playback_progress() - 0.2).abs() < 0.001);
     }

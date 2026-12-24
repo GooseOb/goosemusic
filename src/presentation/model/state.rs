@@ -32,7 +32,7 @@ use crate::{
             date::DatePattern,
             dependency_dialog::{DepOpState, DependencyDialog},
             dialog::Dialog,
-            interaction::{DragState, TrackListSearch, TrackPos},
+            interaction::{DragState, ListPos, ListSearch},
             message::{BackendResult, Message},
             pane::{Pane, PaneId},
             session::SessionState,
@@ -195,8 +195,8 @@ pub struct MusicPlayer {
     /// Last text published to the Wayland PRIMARY selection, so repeated
     /// selection events don't re-own it on every mouse move.
     pub last_primary_selection: Option<String>,
-    pub last_click: Option<(TrackPos, std::time::Instant)>,
-    pub selection_anchor: Option<TrackPos>,
+    pub last_click: Option<(ListPos, std::time::Instant)>,
+    pub selection_anchor: Option<ListPos>,
     pub pending_vim_g: Option<Instant>,
     pub muted_volume: Option<f32>,
 
@@ -236,7 +236,7 @@ pub struct MusicPlayer {
     /// each reply is matched by request id.
     pub translation_requests: Vec<TranslationRequest>,
 
-    pub track_list_search: Option<TrackListSearch>,
+    pub list_search: Option<ListSearch>,
 
     pub app_theme: AppTheme,
 
@@ -410,7 +410,7 @@ impl MusicPlayer {
             translation_models: None,
             translation_models_filter: String::new(),
             translation_requests: Vec::new(),
-            track_list_search: None,
+            list_search: None,
             app_theme,
             bounds: CaptureBounds::default(),
             rendered_shape: SmallVec::new(),

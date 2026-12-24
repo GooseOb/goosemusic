@@ -218,6 +218,7 @@ pub const STRINGS: Strings = Strings {
 
     find_in_list: "在列表中查找…",
     find_in_list_button: "在列表中查找",
+    find_in_lyrics: "在歌词中查找…",
     scope_songs: "歌曲",
     scope_videos: "视频",
     scope_artists: "艺术家",

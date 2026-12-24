@@ -13,9 +13,9 @@ use crate::{
             settings::view::view_settings,
             stats::view::view_stats,
         },
-        model::{pane::PaneId, Message, MusicPlayer, ViewKind},
+        model::{pane::PaneId, ListSearchTarget, Message, MusicPlayer, ViewKind},
         theme::AppTheme,
-        ui::widgets::{browse_meta, or_space, view_track_list_search},
+        ui::widgets::{browse_meta, or_space, view_list_search},
     },
 };
 
@@ -23,7 +23,7 @@ pub(super) fn view_main_content(
     player: &MusicPlayer,
     pane: PaneId,
 ) -> Element<'_, Message, AppTheme> {
-    let list_search = view_track_list_search(player, |owner| owner == pane);
+    let list_search = view_list_search(player, ListSearchTarget::Tracks, |owner| owner == pane);
 
     let view = match &player.view_data_in(pane).kind {
         ViewKind::Lyrics(data) => view_lyrics(player, pane, data),

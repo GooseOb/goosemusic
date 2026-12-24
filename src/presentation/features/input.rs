@@ -4,29 +4,60 @@ use crate::{
     domain::{library::Track, playback::QueueTab},
     infrastructure::data::cache::StreamCache,
     presentation::{
+        features::lyrics::DisplayedLine,
         model::{
-            interaction::{ContextMenuFocus, HoverTarget, LyricsPos},
+            interaction::{ContextMenuFocus, HoverTarget, ListPos},
             pane::PaneId,
-            CardMenuState, ContextMenuState, Dialog, LyricsViewMode, TrackListSearch,
+            CardMenuState, ContextMenuState, Dialog, ListSearch, ListSearchTarget, LyricsViewMode,
+            ViewKind,
         },
+        ui::ids::LIST_SEARCH_ID,
         update::{
-            is_main_pane, pane_first_index, Message, MusicPlayer, Task, TrackPos,
-            MANUAL_SEARCH_PANE_ID, QUEUE_PANE_ID, RECENT_PANE_ID,
+            is_main_pane, pane_first_index, Message, MusicPlayer, Task, MANUAL_SEARCH_PANE_ID,
+            QUEUE_PANE_ID, RECENT_PANE_ID,
         },
     },
+    util::FuzzyQuery,
 };
 
-fn matching_tracks<'a>(
-    tracks: impl Iterator<Item = (usize, &'a Track)>,
-    needle: &crate::util::FuzzyQuery,
+struct RebuiltListSearch {
+    pane: PaneId,
+    target: ListSearchTarget,
+    anchor: usize,
+    closest: Option<usize>,
+}
+
+fn matching_indices<'a, T: ?Sized + 'a>(
+    items: impl Iterator<Item = (usize, &'a T)>,
+    matches: impl Fn(&T) -> bool,
 ) -> Vec<usize> {
-    tracks
-        .filter(|(_, track)| {
-            needle.matches(&track.title)
-                || track.artists.iter().any(|artist| needle.matches(artist))
-        })
-        .map(|(index, _)| index)
+    items
+        .filter_map(|(index, item)| matches(item).then_some(index))
         .collect()
+}
+
+/// The matched index nearest to `from` (by absolute distance, ties resolved
+/// to the smaller index), or `None` when there are no matches.
+fn closest_match(matches: &[usize], from: usize) -> Option<usize> {
+    matches
+        .iter()
+        .copied()
+        .min_by_key(|&m| (m.abs_diff(from), m))
+}
+
+/// The match after (`dir = 1`) or before (`dir = -1`) `from`, wrapping around
+/// the match list. A single match (or no matches) stays put.
+fn step_match(matches: &[usize], from: usize, dir: isize) -> Option<usize> {
+    if matches.len() <= 1 {
+        return None;
+    }
+    if dir < 0 {
+        let lo = matches.partition_point(|&m| m < from);
+        Some(matches[lo.checked_sub(1).unwrap_or(matches.len() - 1)])
+    } else {
+        let hi = matches.partition_point(|&m| m <= from);
+        Some(matches.get(hi).copied().unwrap_or(matches[0]))
+    }
 }
 
 /// The next index in a menu list of `count` entries, wrapping at both ends;
@@ -238,7 +269,7 @@ impl MusicPlayer {
             }
         }
         let task = match shortcut {
-            S::OpenTrackSearch => self.open_track_list_search(),
+            S::OpenListSearch => self.open_list_search(),
             S::OpenPalette => self.open_palette(),
             S::OpenPlaylistPicker => self.open_playlist_picker(),
             S::FocusSearch => {
@@ -275,8 +306,8 @@ impl MusicPlayer {
             S::Escape => {
                 let pane = self.session.focused;
                 self.selection_anchor = None;
-                if self.track_list_search.is_some() {
-                    self.track_list_search = None;
+                if self.list_search.is_some() {
+                    self.list_search = None;
                 } else if self.pane(pane).show_search_history {
                     self.pane_mut(pane).show_search_history = false;
                     self.drag.clear_hovered_search_history();
@@ -307,11 +338,11 @@ impl MusicPlayer {
                 self.handle_show_lyrics(pane)
             }
             S::HoverMove { dir, extend } => {
+                if self.list_search.is_some() {
+                    return self.handle_list_search_step(dir);
+                }
                 if let Some(pos) = self.hovered_lyrics_in_focus() {
                     return self.step_hovered_lyric(pos, dir);
-                }
-                if self.track_list_search.is_some() {
-                    return self.handle_track_list_search_step(dir);
                 }
                 if self.pane(self.session.focused).show_search_history {
                     return self.step_search_history_hover(dir);
@@ -368,7 +399,8 @@ impl MusicPlayer {
                     return self.toggle_active_lyric(pos);
                 }
                 if let Some(i) = self.drag.hovered_search_history() {
-                    return self.handle_search_history_select(self.session.focused, i);
+                    return self
+                        .handle_search_history_select(ListPos::new(i, self.session.focused));
                 }
                 if let Some(hovered) = self.focused_hovered_track() {
                     self.handle_play_track(hovered);
@@ -376,15 +408,15 @@ impl MusicPlayer {
                 Task::none()
             }
             S::NextMaybeSearch(backwards) => {
-                if self.track_list_search.is_some() {
-                    return self.handle_track_list_search_step(if backwards { -1 } else { 1 });
+                if self.list_search.is_some() {
+                    return self.handle_list_search_step(if backwards { -1 } else { 1 });
                 }
                 self.next_track();
                 Task::none()
             }
             S::PrevTrack => {
-                if self.track_list_search.is_some() {
-                    return self.handle_track_list_search_step(-1);
+                if self.list_search.is_some() {
+                    return self.handle_list_search_step(-1);
                 }
                 self.previous_track();
                 Task::none()
@@ -485,8 +517,8 @@ impl MusicPlayer {
     }
 
     fn step_hovered_track_by(&mut self, dir: isize, steps: usize, wrap: bool) -> Task<Message> {
-        if self.track_list_search.is_some() {
-            return self.handle_track_list_search_step(dir);
+        if self.list_search.is_some() {
+            return self.handle_list_search_step(dir);
         }
         let pane = self.session.focused;
         if self.pane(pane).show_search_history {
@@ -516,20 +548,21 @@ impl MusicPlayer {
                 .clamp(first.cast_signed(), count.cast_signed() - 1) as usize
         };
         self.selection_anchor = None;
-        self.move_hovered(TrackPos::new(new_idx, list))
+        self.move_hovered(ListPos::new(new_idx, list))
     }
 
     fn move_hovered_to_edge(&mut self, first: bool) -> Task<Message> {
-        if let Some(fs) = self.track_list_search.as_ref() {
-            if fs.matches.is_empty() {
-                return Task::none();
-            }
-            let index = if first {
-                fs.matches[0]
+        if let Some(search) = self.list_search.as_ref() {
+            let Some(index) = (if first {
+                search.matches.first()
             } else {
-                *fs.matches.last().expect("checked above")
+                search.matches.last()
+            })
+            .copied() else {
+                return Task::none();
             };
-            return self.move_hovered(TrackPos::new(index, fs.pane));
+            let (pane, target) = (search.pane, search.target);
+            return self.move_search_hover(pane, target, index);
         }
         let pane = self.pane(self.session.focused);
         if pane.show_search_history {
@@ -547,7 +580,7 @@ impl MusicPlayer {
         }
         let index = if first { first_index } else { count - 1 };
         self.selection_anchor = None;
-        self.move_hovered(TrackPos::new(index, list))
+        self.move_hovered(ListPos::new(index, list))
     }
 
     fn extend_hovered_selection(&mut self, dir: isize) -> Task<Message> {
@@ -564,7 +597,7 @@ impl MusicPlayer {
         let anchor = match self.selection_anchor {
             Some(a) if a.pane == list => a,
             _ => {
-                let a = TrackPos::new(cur, list);
+                let a = ListPos::new(cur, list);
                 self.selection_anchor = Some(a);
                 a
             }
@@ -572,7 +605,7 @@ impl MusicPlayer {
         let new_idx =
             (cur.cast_signed() + dir).clamp(first.cast_signed(), count.cast_signed() - 1) as usize;
         self.select_range_in(list, anchor.index, new_idx);
-        self.move_hovered(TrackPos::new(new_idx, list))
+        self.move_hovered(ListPos::new(new_idx, list))
     }
 
     fn toggle_keyboard_list(&mut self) -> Task<Message> {
@@ -585,7 +618,7 @@ impl MusicPlayer {
             self.session.queue.queue_tab.into()
         } else if self.lyrics_in(pane).is_some() {
             let index = self.lyrics_entry_index(pane);
-            return self.move_hovered_lyrics(pane, index);
+            return self.move_hovered_lyrics(ListPos::new(index, pane));
         } else {
             pane
         };
@@ -599,14 +632,14 @@ impl MusicPlayer {
             .drag
             .recall_focus(target)
             .clamp(pane_first_index(target), count - 1);
-        self.move_hovered(TrackPos::new(index, target))
+        self.move_hovered(ListPos::new(index, target))
     }
 
     /// Scroll `pos` into view of its list. `center` forces the row to the
     /// middle of the viewport; otherwise the list only scrolls when `pos` is
     /// outside the visible viewport (reveal).
-    fn scroll_track_into_view(&self, pos: TrackPos) -> Task<Message> {
-        let TrackPos { index, pane } = pos;
+    fn scroll_track_into_view(&self, pos: ListPos) -> Task<Message> {
+        let ListPos { index, pane } = pos;
 
         let Some(bounds) = self.bounds.list_geo(pane).map(|geo| geo.bounds) else {
             return Task::none();
@@ -650,11 +683,11 @@ impl MusicPlayer {
             }
             _ => self.drag.recall_focus(list).clamp(first, count - 1),
         };
-        self.move_hovered(TrackPos::new(new_idx, list))
+        self.move_hovered(ListPos::new(new_idx, list))
     }
 
     /// Set the hovered track and center it in its list.
-    pub(crate) fn move_hovered(&mut self, pos: TrackPos) -> Task<Message> {
+    pub(crate) fn move_hovered(&mut self, pos: ListPos) -> Task<Message> {
         self.drag.claim_keyboard_hover();
         self.drag.set_hovered(HoverTarget::Track(pos));
         self.scroll_track_into_view(pos)
@@ -662,13 +695,13 @@ impl MusicPlayer {
 
     /// A lyric hover only drives keyboard navigation while it belongs to the
     /// focused pane, mirroring `focused_hovered_track`.
-    fn hovered_lyrics_in_focus(&self) -> Option<LyricsPos> {
+    fn hovered_lyrics_in_focus(&self) -> Option<ListPos> {
         self.drag
             .hovered_lyrics()
             .filter(|pos| pos.pane == self.session.focused)
     }
 
-    fn revalidated_lyric_hover_in_focus(&mut self, pane: PaneId) -> Option<LyricsPos> {
+    fn revalidated_lyric_hover_in_focus(&mut self, pane: PaneId) -> Option<ListPos> {
         self.revalidated_lyric_hover(pane)
             .filter(|pos| pos.pane == self.session.focused)
     }
@@ -676,7 +709,9 @@ impl MusicPlayer {
     /// Send Home/End (and `gg`) to the focused pane's lyric cursor when it owns
     /// the hover, otherwise to its track list.
     fn edge_hover(&mut self, first: bool) -> Task<Message> {
-        if let Some(pos) = self.hovered_lyrics_in_focus() {
+        if self.list_search.is_some() {
+            self.move_hovered_to_edge(first)
+        } else if let Some(pos) = self.hovered_lyrics_in_focus() {
             self.move_lyric_hover_to_edge(pos, first)
         } else {
             self.move_hovered_to_edge(first)
@@ -684,44 +719,47 @@ impl MusicPlayer {
     }
 
     /// Step the keyboard hover between lyric lines, wrapping at both ends.
-    pub(crate) fn step_hovered_lyric(&mut self, pos: LyricsPos, dir: isize) -> Task<Message> {
+    pub(crate) fn step_hovered_lyric(&mut self, pos: ListPos, dir: isize) -> Task<Message> {
         let Some(pos) = self.revalidated_lyric_hover_in_focus(pos.pane) else {
             return Task::none();
         };
-        let indices = self.lyric_hover_indices(pos.pane);
+        let indices: Vec<usize> = self
+            .lyric_displayed_lines(pos.pane)
+            .map(DisplayedLine::index)
+            .collect();
         let Some(cur) = indices.iter().position(|&i| i == pos.index) else {
             return Task::none();
         };
         let next = (cur.cast_signed() + dir).rem_euclid(indices.len().cast_signed()) as usize;
-        self.move_hovered_lyrics(pos.pane, indices[next])
+        self.move_hovered_lyrics(ListPos::new(indices[next], pos.pane))
     }
 
-    pub(crate) fn move_lyric_hover_to_edge(
-        &mut self,
-        pos: LyricsPos,
-        first: bool,
-    ) -> Task<Message> {
+    pub(crate) fn move_lyric_hover_to_edge(&mut self, pos: ListPos, first: bool) -> Task<Message> {
         let Some(pos) = self.revalidated_lyric_hover_in_focus(pos.pane) else {
             return Task::none();
         };
-        let indices = self.lyric_hover_indices(pos.pane);
-        let Some(&index) = (if first {
-            indices.first()
-        } else {
-            indices.last()
-        }) else {
+        let index = {
+            let mut lines = self
+                .lyric_displayed_lines(pos.pane)
+                .map(DisplayedLine::index);
+            if first {
+                lines.next()
+            } else {
+                lines.last()
+            }
+        };
+        let Some(index) = index else {
             return Task::none();
         };
-        self.move_hovered_lyrics(pos.pane, index)
+        self.move_hovered_lyrics(ListPos::new(index, pos.pane))
     }
 
     /// Give the keyboard hover to a lyric line and scroll it into view.
-    pub(crate) fn move_hovered_lyrics(&mut self, pane: PaneId, index: usize) -> Task<Message> {
+    pub(crate) fn move_hovered_lyrics(&mut self, pos: ListPos) -> Task<Message> {
         self.drag.claim_keyboard_hover();
-        self.drag
-            .set_hovered(HoverTarget::Lyrics(LyricsPos::new(index, pane)));
-        let total = self.lyric_hover_indices(pane).len();
-        self.lyrics_scroll_task(pane, index, total)
+        self.drag.set_hovered(HoverTarget::Lyrics(pos));
+        let total = self.lyric_displayed_lines(pos.pane).count();
+        self.lyrics_scroll_task(pos.pane, pos.index, total)
     }
 
     /// Move the hovered search-history entry by `dir` (-1 up, +1 down),
@@ -744,7 +782,7 @@ impl MusicPlayer {
     fn move_search_history_hover_to(&mut self, new_idx: usize) -> Task<Message> {
         let pane = self.session.focused;
         self.drag.claim_keyboard_hover();
-        self.drag.set_hovered_search_history(new_idx);
+        self.drag.set_hovered(HoverTarget::SearchHistory(new_idx));
         let y = self
             .bounds
             .search_history
@@ -773,122 +811,210 @@ impl MusicPlayer {
             .map_or(self.session.focused, |h| h.pane)
     }
 
-    pub(crate) fn open_track_list_search(&mut self) -> Task<Message> {
-        let Some(pos) = self.drag.hovered_track() else {
-            return Task::none();
-        };
-        self.open_track_list_search_at(pos.pane, pos.index)
+    fn track_search_anchor(&self, pane: PaneId) -> usize {
+        self.drag.recall_focus(pane).max(pane_first_index(pane))
+    }
+
+    /// Where to anchor the current match when a search opens or its query
+    /// changes: the hovered row, or the entry/anchor row when nothing is hovered.
+    fn search_anchor(&self, pane: PaneId, target: ListSearchTarget) -> usize {
+        self.list_search_current_index(pane, target)
+            .unwrap_or_else(|| match target {
+                ListSearchTarget::Tracks => self.track_search_anchor(pane),
+                ListSearchTarget::Lyrics => self.lyrics_entry_index(pane),
+            })
+    }
+
+    fn move_search_hover(
+        &mut self,
+        pane: PaneId,
+        target: ListSearchTarget,
+        index: usize,
+    ) -> Task<Message> {
+        let pos = ListPos::new(index, pane);
+        match target {
+            ListSearchTarget::Tracks => self.move_hovered(pos),
+            ListSearchTarget::Lyrics => self.move_hovered_lyrics(pos),
+        }
+    }
+
+    /// Open the in-list search for the hovered list; with no hover, fall back
+    /// to the focused pane's lyrics view.
+    pub(crate) fn open_list_search(&mut self) -> Task<Message> {
+        if let Some(pos) = self.drag.hovered_lyrics() {
+            return self.open_lyrics_search_in(pos.pane);
+        }
+        if let Some(pos) = self.drag.hovered_track() {
+            return self.open_track_list_search_at(pos.pane, pos.index);
+        }
+        let pane = self.session.focused;
+        if matches!(self.pane(pane).view_data().kind, ViewKind::Lyrics(_)) {
+            return self.open_lyrics_search_in(pane);
+        }
+        Task::none()
     }
 
     /// The button-driven counterpart: a button owns no hovered row, so the
     /// target list is named explicitly and the anchor comes from the list's
     /// recalled focus (its first row when nothing was focused yet).
     pub(crate) fn open_track_list_search_in(&mut self, pane: PaneId) -> Task<Message> {
-        let from = self.drag.recall_focus(pane).max(pane_first_index(pane));
+        let from = self.track_search_anchor(pane);
         self.open_track_list_search_at(pane, from)
     }
 
-    fn open_track_list_search_at(&mut self, pane: PaneId, from: usize) -> Task<Message> {
-        let matches: Vec<usize> = (0..self.track_count_in(pane)).collect();
-        self.track_list_search = Some(TrackListSearch {
+    fn list_search_matches(
+        &self,
+        pane: PaneId,
+        target: ListSearchTarget,
+        needle: &FuzzyQuery,
+    ) -> Vec<usize> {
+        match target {
+            ListSearchTarget::Tracks => {
+                let matches_track = |track: &Track| {
+                    needle.matches(&track.title)
+                        || track.artists.iter().any(|artist| needle.matches(artist))
+                };
+                match pane {
+                    QUEUE_PANE_ID => matching_indices(
+                        self.session.queue.tracks.iter().enumerate(),
+                        matches_track,
+                    ),
+                    RECENT_PANE_ID => matching_indices(
+                        self.session.queue.recently_played.iter().enumerate(),
+                        matches_track,
+                    ),
+                    _ => matching_indices(
+                        self.view_tracks_in(pane).iter().enumerate(),
+                        matches_track,
+                    ),
+                }
+            }
+            ListSearchTarget::Lyrics => matching_indices(
+                self.lyric_displayed_lines(pane)
+                    .map(|line| (line.index(), line.text())),
+                |line| needle.matches(line),
+            ),
+        }
+    }
+
+    fn rebuild_list_search(&mut self, query: Option<String>) -> Option<RebuiltListSearch> {
+        let search = self.list_search.as_ref()?;
+        let (pane, target) = (search.pane, search.target);
+        let query = query.unwrap_or_else(|| search.query.clone());
+        let needle = FuzzyQuery::new(&query);
+        let matches = self.list_search_matches(pane, target, &needle);
+        let anchor = self.search_anchor(pane, target);
+        let closest = closest_match(&matches, anchor);
+        let search = self.list_search.as_mut()?;
+        search.query = query;
+        search.matches = matches;
+        Some(RebuiltListSearch {
             pane,
+            target,
+            anchor,
+            closest,
+        })
+    }
+
+    fn start_list_search(
+        &mut self,
+        pane: PaneId,
+        target: ListSearchTarget,
+        from: usize,
+    ) -> Task<Message> {
+        let matches = self.list_search_matches(pane, target, &FuzzyQuery::new(""));
+        let Some(anchored) = closest_match(&matches, from) else {
+            return Task::none();
+        };
+        self.list_search = Some(ListSearch {
+            pane,
+            target,
             query: String::new(),
             matches,
         });
-        // Anchor to the closest match so there is a current occurrence
-        // immediately (and scroll it into view).
-        let anchored = self.closest_match(from).unwrap_or(from);
         Task::batch([
-            self.move_hovered(TrackPos::new(anchored, pane)),
-            operation::focus::<Message>(crate::presentation::ui::ids::TRACK_LIST_SEARCH_ID),
+            self.move_search_hover(pane, target, anchored),
+            operation::focus::<Message>(LIST_SEARCH_ID),
         ])
     }
 
-    /// The matched track index nearest to `from` (by absolute row distance,
-    /// ties resolved to the smaller index), or `None` when there are no
-    /// matches.
-    fn closest_match(&self, from: usize) -> Option<usize> {
-        let fs = self.track_list_search.as_ref()?;
-        let mut best: Option<(usize, usize)> = None;
-        for &m in &fs.matches {
-            let dist = m.abs_diff(from);
-            match best {
-                Some((b_dist, b_idx)) if b_dist < dist || (b_dist == dist && b_idx < m) => {}
-                _ => best = Some((dist, m)),
-            }
-        }
-        best.map(|(_, idx)| idx)
+    fn open_track_list_search_at(&mut self, pane: PaneId, from: usize) -> Task<Message> {
+        self.start_list_search(pane, ListSearchTarget::Tracks, from)
     }
 
-    /// Recompute the match set for the active track list search against the
-    /// live query. The hovered track is re-anchored to the closest match
-    /// (kept as-is when it still matches) so the current occurrence follows
-    /// the query, and the new current is scrolled into view.
-    pub(crate) fn handle_track_list_search_input(&mut self, query: String) -> Task<Message> {
-        let pane = match &self.track_list_search {
-            Some(fs) => fs.pane,
-            None => return Task::none(),
-        };
-        let needle = crate::util::FuzzyQuery::new(&query);
-        let matches = match pane {
-            QUEUE_PANE_ID => matching_tracks(self.session.queue.tracks.iter().enumerate(), &needle),
-            RECENT_PANE_ID => matching_tracks(
-                self.session.queue.recently_played.iter().enumerate(),
-                &needle,
-            ),
-            _ => matching_tracks(self.view_tracks_in(pane).iter().enumerate(), &needle),
-        };
-        let fs = self.track_list_search.as_mut().expect("checked above");
-        fs.query = query;
-        fs.matches = matches;
-        let from = match self.drag.hovered_track() {
-            Some(h) if h.pane == pane => h.index,
-            _ => 0,
-        };
-        let anchored = self.closest_match(from).unwrap_or(from);
-        self.move_hovered(TrackPos::new(anchored, pane))
-    }
-
-    /// Move the hovered track to the next (`dir = 1`) or previous (`dir = -1`)
-    /// match relative to its current row, wrapping around the match list.
-    /// The hovered track is the current occurrence, so this is how the user
-    /// walks between matches; the new current is scrolled into view.
-    pub(crate) fn handle_track_list_search_step(&mut self, dir: isize) -> Task<Message> {
-        let Some(fs) = self.track_list_search.as_ref() else {
-            return Task::none();
-        };
-        if fs.matches.len() <= 1 {
+    pub(crate) fn open_lyrics_search_in(&mut self, pane: PaneId) -> Task<Message> {
+        if !self.lyric_search_supported(pane) {
             return Task::none();
         }
-        let pane = fs.pane;
-        let from = match self.drag.hovered_track() {
-            Some(h) if h.pane == pane => h.index,
-            _ => 0,
+        let from = self.search_anchor(pane, ListSearchTarget::Lyrics);
+        self.start_list_search(pane, ListSearchTarget::Lyrics, from)
+    }
+
+    /// Recompute the match set for the active in-list search against the live
+    /// query. The hovered row is re-anchored to the closest match (kept as-is
+    /// when it still matches) so the current occurrence follows the query,
+    /// and the new current is scrolled into view.
+    pub(crate) fn handle_list_search_input(&mut self, query: String) -> Task<Message> {
+        let Some(update) = self.rebuild_list_search(Some(query)) else {
+            return Task::none();
         };
-        let target = {
-            let back = dir < 0;
-            let mut lo = 0usize;
-            let mut hi = fs.matches.len();
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
-                // forward: skip the exact match; backward: keep it (step back)
-                if fs.matches[mid] < from || (!back && fs.matches[mid] == from) {
-                    lo = mid + 1; // match is at or before `from`
-                } else {
-                    hi = mid; // match is after `from`
-                }
-            }
-            if dir < 0 {
-                // previous match; wrap to last past the start
-                *fs.matches
-                    .get(lo.wrapping_sub(1))
-                    .unwrap_or_else(|| fs.matches.last().unwrap())
-            } else {
-                // next match; wrap to first past the end
-                fs.matches.get(lo).copied().unwrap_or(fs.matches[0])
-            }
+        self.move_search_hover(
+            update.pane,
+            update.target,
+            update.closest.unwrap_or(update.anchor),
+        )
+    }
+
+    /// Move the hovered row to the next (`dir = 1`) or previous (`dir = -1`)
+    /// match, wrapping around the match list. The hovered row is the current
+    /// occurrence, so this is how the user walks between matches; the new
+    /// current is scrolled into view.
+    pub(crate) fn handle_list_search_step(&mut self, dir: isize) -> Task<Message> {
+        let Some(search) = self.list_search.as_ref() else {
+            return Task::none();
         };
-        self.move_hovered(TrackPos::new(target, pane))
+        let (pane, target) = (search.pane, search.target);
+        let from = self.search_anchor(pane, target);
+        let Some(index) = step_match(&search.matches, from, dir) else {
+            return Task::none();
+        };
+        self.move_search_hover(pane, target, index)
+    }
+
+    /// Drop an in-list search owned by `pane`, if any.
+    pub(crate) fn close_list_search_in(&mut self, pane: PaneId) {
+        if self.list_search.as_ref().is_some_and(|s| s.pane == pane) {
+            self.list_search = None;
+        }
+    }
+
+    /// Keep a lyrics search consistent with the displayed lines: drop it when
+    /// the view can no longer host it, and re-anchor the current match when the
+    /// lines change so the counter and hover stay in sync.
+    pub(crate) fn reconcile_lyrics_search(&mut self, pane: PaneId) {
+        if self
+            .list_search_in(pane, ListSearchTarget::Lyrics)
+            .is_none()
+        {
+            return;
+        }
+        if !self.lyric_search_supported(pane) {
+            self.close_list_search_in(pane);
+            return;
+        }
+        let Some(update) = self.rebuild_list_search(None) else {
+            return;
+        };
+        let Some(hovered) = self.drag.hovered_lyrics().filter(|pos| pos.pane == pane) else {
+            return;
+        };
+        let Some(index) = update.closest else {
+            return;
+        };
+        let pos = ListPos::new(index, pane);
+        if hovered != pos {
+            self.drag.set_hovered(HoverTarget::Lyrics(pos));
+        }
     }
 }
 
@@ -920,7 +1046,7 @@ mod tests {
     fn vim_step_wraps_and_page_clamps() {
         let mut p = player();
         let pane = p.session.focused;
-        let pos = |i| TrackPos::new(i, pane);
+        let pos = |i| ListPos::new(i, pane);
         let _ = p.step_hovered_track_by(1, 1, true);
         assert_eq!(p.drag.hovered_track(), Some(pos(1)));
         let _ = p.step_hovered_track_by(-1, 1, true);
@@ -945,7 +1071,7 @@ mod tests {
         assert_eq!(p.selection_in(pane), &[0, 1, 2]);
         let _ = p.step_hovered_track_by(1, 1, true);
         assert!(p.selection_anchor.is_none());
-        assert_eq!(p.drag.hovered_track(), Some(TrackPos::new(0, pane)));
+        assert_eq!(p.drag.hovered_track(), Some(ListPos::new(0, pane)));
     }
 
     #[test]
@@ -988,18 +1114,15 @@ mod tests {
             mode: LyricsViewMode::Plain,
             ..Default::default()
         });
-        let _ = p.move_hovered_lyrics(pane, 0);
-        assert_eq!(p.drag.hovered_lyrics(), Some(LyricsPos::new(0, pane)));
+        let _ = p.move_hovered_lyrics(ListPos::new(0, pane));
+        assert_eq!(p.drag.hovered_lyrics(), Some(ListPos::new(0, pane)));
 
         let _ = p.toggle_keyboard_list();
-        assert_eq!(
-            p.drag.hovered_track(),
-            Some(TrackPos::new(1, QUEUE_PANE_ID))
-        );
+        assert_eq!(p.drag.hovered_track(), Some(ListPos::new(1, QUEUE_PANE_ID)));
         assert_eq!(p.drag.hovered_lyrics(), None);
 
         let _ = p.toggle_keyboard_list();
-        assert_eq!(p.drag.hovered_lyrics(), Some(LyricsPos::new(0, pane)));
+        assert_eq!(p.drag.hovered_lyrics(), Some(ListPos::new(0, pane)));
         assert!(p.drag.hovered_track().is_none());
     }
 
@@ -1017,7 +1140,7 @@ mod tests {
         });
         p.view_data_in_mut(other).set_tracks(Vec::new());
         p.drag
-            .set_hovered(HoverTarget::Lyrics(LyricsPos::new(1, pane)));
+            .set_hovered(HoverTarget::Lyrics(ListPos::new(1, pane)));
         p.session.focused = other;
 
         let _ = p.apply_shortcut(Shortcut::HoverMove {
@@ -1025,7 +1148,7 @@ mod tests {
             extend: false,
         });
 
-        assert_eq!(p.drag.hovered_lyrics(), Some(LyricsPos::new(1, pane)));
+        assert_eq!(p.drag.hovered_lyrics(), Some(ListPos::new(1, pane)));
     }
 
     #[test]
@@ -1037,21 +1160,21 @@ mod tests {
         open_lyrics(&mut p, pane, LyricsViewMode::Plain);
         set_plain(&mut p, pane, &["a", "b", "c"]);
         p.lyrics_in_mut(pane).unwrap().state.picked_line = Some(0);
-        let _ = p.move_hovered_lyrics(pane, 0);
+        let _ = p.move_hovered_lyrics(ListPos::new(0, pane));
 
         let _ = p.apply_shortcut(Shortcut::HoverMove {
             dir: 1,
             extend: false,
         });
 
-        assert_eq!(p.drag.hovered_lyrics(), Some(LyricsPos::new(1, pane)));
+        assert_eq!(p.drag.hovered_lyrics(), Some(ListPos::new(1, pane)));
         assert_eq!(p.lyrics_in(pane).unwrap().state.picked_line, Some(0));
 
         let _ = p.apply_shortcut(Shortcut::HoverMove {
             dir: -1,
             extend: false,
         });
-        assert_eq!(p.drag.hovered_lyrics(), Some(LyricsPos::new(0, pane)));
+        assert_eq!(p.drag.hovered_lyrics(), Some(ListPos::new(0, pane)));
     }
 
     #[test]
@@ -1078,15 +1201,16 @@ mod tests {
         }
         assert!(!recent.as_slices().1.is_empty());
         p.session.queue.recently_played = recent;
-        p.track_list_search = Some(TrackListSearch {
+        p.list_search = Some(ListSearch {
             pane: RECENT_PANE_ID,
+            target: ListSearchTarget::Tracks,
             query: String::new(),
             matches: Vec::new(),
         });
 
-        let _ = p.handle_track_list_search_input("India".into());
+        let _ = p.handle_list_search_input("India".into());
 
-        assert_eq!(p.track_list_search.as_ref().unwrap().matches, [5]);
+        assert_eq!(p.list_search.as_ref().unwrap().matches, [5]);
     }
 
     #[test]
@@ -1095,21 +1219,21 @@ mod tests {
 
         let pane = p.session.focused;
         let _ = p.open_track_list_search_in(pane);
-        assert_eq!(p.track_list_search.as_ref().unwrap().pane, pane);
-        assert_eq!(p.drag.hovered_track(), Some(TrackPos::new(0, pane)));
+        let search = p.list_search.as_ref().unwrap();
+        assert_eq!(search.pane, pane);
+        assert_eq!(search.target, ListSearchTarget::Tracks);
+        assert_eq!(p.drag.hovered_track(), Some(ListPos::new(0, pane)));
 
         p.session.show_queue = true;
         p.session.queue.tracks = vec![track("q0"), track("q1"), track("q2")];
         let _ = p.open_track_list_search_in(QUEUE_PANE_ID);
-        let search = p.track_list_search.as_ref().unwrap();
+        let search = p.list_search.as_ref().unwrap();
         assert_eq!(search.pane, QUEUE_PANE_ID);
+        assert_eq!(search.target, ListSearchTarget::Tracks);
         assert_eq!(search.matches, [0, 1, 2]);
         // The now-playing row renders outside the scrollable, so the queue's
         // first searchable row is 1, not 0.
-        assert_eq!(
-            p.drag.hovered_track(),
-            Some(TrackPos::new(1, QUEUE_PANE_ID))
-        );
+        assert_eq!(p.drag.hovered_track(), Some(ListPos::new(1, QUEUE_PANE_ID)));
     }
 
     #[test]
@@ -1117,15 +1241,12 @@ mod tests {
         let mut p = player();
         p.session.queue.tracks = vec![track("1"), track("2"), track("3")];
         p.drag
-            .set_hovered(HoverTarget::Track(TrackPos::new(2, QUEUE_PANE_ID)));
+            .set_hovered(HoverTarget::Track(ListPos::new(2, QUEUE_PANE_ID)));
         p.session.queue.tracks = vec![track("1")];
 
         let _ = p.step_hovered_track(1);
 
-        assert_eq!(
-            p.drag.hovered_track(),
-            Some(TrackPos::new(2, QUEUE_PANE_ID))
-        );
+        assert_eq!(p.drag.hovered_track(), Some(ListPos::new(2, QUEUE_PANE_ID)));
     }
 
     #[test]
@@ -1148,7 +1269,7 @@ mod tests {
         use crate::presentation::model::{Dialog, Shortcut};
         let mut p = player();
         let pane = p.session.focused;
-        let _ = p.move_hovered(TrackPos::new(0, pane));
+        let _ = p.move_hovered(ListPos::new(0, pane));
         let _ = p.update(Message::Shortcut(Shortcut::OpenMenu));
         assert!(matches!(p.dialog, Some(Dialog::ContextMenu(_))));
         let _ = p.update(Message::Shortcut(Shortcut::Escape));
@@ -1197,11 +1318,279 @@ mod tests {
         let mut p = player();
         let pane = p.session.focused;
         let _ = p.move_hovered_to_edge(false);
-        assert_eq!(p.drag.hovered_track(), Some(TrackPos::new(2, pane)));
+        assert_eq!(p.drag.hovered_track(), Some(ListPos::new(2, pane)));
         let _ = p.update(Message::Shortcut(Shortcut::VimG));
         assert!(p.pending_vim_g.is_some());
-        assert_eq!(p.drag.hovered_track(), Some(TrackPos::new(2, pane)));
+        assert_eq!(p.drag.hovered_track(), Some(ListPos::new(2, pane)));
         let _ = p.update(Message::Shortcut(Shortcut::VimG));
-        assert_eq!(p.drag.hovered_track(), Some(TrackPos::new(0, pane)));
+        assert_eq!(p.drag.hovered_track(), Some(ListPos::new(0, pane)));
+    }
+
+    #[test]
+    fn lyrics_search_matches_lines_and_steps_through_occurrences() {
+        use crate::presentation::model::Shortcut;
+
+        let mut p = player();
+        let pane = p.session.focused;
+        open_lyrics(&mut p, pane, LyricsViewMode::Plain);
+        set_plain(
+            &mut p,
+            pane,
+            &[
+                "Morning light",
+                "Echoes in the rain",
+                "Morning again",
+                "Night",
+            ],
+        );
+
+        let _ = p.update(Message::Shortcut(Shortcut::OpenListSearch));
+        let search = p.list_search.as_ref().unwrap();
+        assert_eq!(search.pane, pane);
+        assert_eq!(search.target, ListSearchTarget::Lyrics);
+        assert_eq!(search.matches, [0, 1, 2, 3]);
+        assert_eq!(p.drag.hovered_lyrics(), Some(ListPos::new(0, pane)));
+
+        let _ = p.update(Message::ListSearchInput("morning".into()));
+        let search = p.list_search.as_ref().unwrap();
+        assert_eq!(search.query, "morning");
+        assert_eq!(search.matches, [0, 2]);
+        assert!(p.is_list_search_match(ListPos::new(0, pane), ListSearchTarget::Lyrics));
+        assert!(!p.is_list_search_match(ListPos::new(1, pane), ListSearchTarget::Lyrics));
+        assert_eq!(search.match_position(Some(0)), Some(1));
+
+        let _ = p.update(Message::ListSearchNext);
+        assert_eq!(p.drag.hovered_lyrics(), Some(ListPos::new(2, pane)));
+        assert_eq!(
+            p.list_search.as_ref().unwrap().match_position(Some(2)),
+            Some(2)
+        );
+        let _ = p.update(Message::ListSearchNext);
+        assert_eq!(p.drag.hovered_lyrics(), Some(ListPos::new(0, pane)));
+        let _ = p.update(Message::ListSearchPrev);
+        assert_eq!(p.drag.hovered_lyrics(), Some(ListPos::new(2, pane)));
+
+        let _ = p.update(Message::Shortcut(Shortcut::Escape));
+        assert!(p.list_search.is_none());
+    }
+
+    #[test]
+    fn lyrics_search_follows_keyboard_navigation_and_edges() {
+        use crate::presentation::model::Shortcut;
+
+        let mut p = player();
+        let pane = p.session.focused;
+        open_lyrics(&mut p, pane, LyricsViewMode::Plain);
+        set_plain(
+            &mut p,
+            pane,
+            &["alpha one", "beta", "alpha two", "gamma", "alpha three"],
+        );
+        let _ = p.open_lyrics_search_in(pane);
+        let _ = p.update(Message::ListSearchInput("alpha".into()));
+        assert_eq!(p.list_search.as_ref().unwrap().matches, [0, 2, 4]);
+        assert_eq!(p.drag.hovered_lyrics(), Some(ListPos::new(0, pane)));
+
+        let _ = p.update(Message::Shortcut(Shortcut::HoverMove {
+            dir: 1,
+            extend: false,
+        }));
+        assert_eq!(p.drag.hovered_lyrics(), Some(ListPos::new(2, pane)));
+        let _ = p.update(Message::Shortcut(Shortcut::NextMaybeSearch(false)));
+        assert_eq!(p.drag.hovered_lyrics(), Some(ListPos::new(4, pane)));
+        let _ = p.update(Message::Shortcut(Shortcut::EdgeTo(true)));
+        assert_eq!(p.drag.hovered_lyrics(), Some(ListPos::new(0, pane)));
+        let _ = p.update(Message::Shortcut(Shortcut::EdgeTo(false)));
+        assert_eq!(p.drag.hovered_lyrics(), Some(ListPos::new(4, pane)));
+    }
+
+    #[test]
+    fn lyrics_search_only_covers_displayed_synced_lines() {
+        use crate::{
+            infrastructure::lyrics::{LyricLine, Lyrics, LyricsProvider},
+            presentation::model::Shortcut,
+        };
+
+        let mut p = player();
+        let pane = p.session.focused;
+        open_lyrics(&mut p, pane, LyricsViewMode::Synced);
+        let lyrics = Lyrics {
+            lines: vec![
+                LyricLine {
+                    time: Some(1.0),
+                    text: "First line".into(),
+                    description: String::new(),
+                },
+                LyricLine {
+                    time: None,
+                    text: "Hidden chorus".into(),
+                    description: String::new(),
+                },
+                LyricLine {
+                    time: Some(2.0),
+                    text: "Second line".into(),
+                    description: String::new(),
+                },
+            ],
+            plain: String::new(),
+            provider: LyricsProvider::LrcLib,
+            translations: Vec::new(),
+        };
+        p.lyrics_in_mut(pane)
+            .unwrap()
+            .apply_lyrics("id", lyrics, None, Vec::new());
+
+        let _ = p.update(Message::Shortcut(Shortcut::OpenListSearch));
+        assert_eq!(
+            p.list_search.as_ref().unwrap().target,
+            ListSearchTarget::Lyrics
+        );
+        let _ = p.update(Message::ListSearchInput("chorus".into()));
+        assert!(p.list_search.as_ref().unwrap().matches.is_empty());
+        let _ = p.update(Message::ListSearchInput("line".into()));
+        assert_eq!(p.list_search.as_ref().unwrap().matches, [0, 2]);
+    }
+
+    #[test]
+    fn ctrl_f_follows_the_hovered_queue_even_when_the_focused_pane_shows_lyrics() {
+        use crate::presentation::model::Shortcut;
+
+        let mut p = player();
+        let pane = p.session.focused;
+        open_lyrics(&mut p, pane, LyricsViewMode::Plain);
+        set_plain(&mut p, pane, &["Alpha", "Beta"]);
+        p.session.queue.tracks = vec![track("q0"), track("q1")];
+        p.drag
+            .set_hovered(HoverTarget::Track(ListPos::new(1, QUEUE_PANE_ID)));
+
+        let _ = p.update(Message::Shortcut(Shortcut::OpenListSearch));
+
+        let search = p.list_search.as_ref().unwrap();
+        assert_eq!(search.pane, QUEUE_PANE_ID);
+        assert_eq!(search.target, ListSearchTarget::Tracks);
+        assert_eq!(search.matches, [0, 1]);
+        assert_eq!(p.drag.hovered_track(), Some(ListPos::new(1, QUEUE_PANE_ID)));
+    }
+
+    #[test]
+    fn lyrics_search_reanchors_when_displayed_lines_change() {
+        use crate::presentation::model::Shortcut;
+
+        let mut p = player();
+        let pane = p.session.focused;
+        open_lyrics(&mut p, pane, LyricsViewMode::Plain);
+        set_plain(&mut p, pane, &["Alpha", "Beta", "Alpha again", "Gamma"]);
+        let _ = p.update(Message::Shortcut(Shortcut::OpenListSearch));
+        let _ = p.update(Message::ListSearchInput("alpha".into()));
+        let _ = p.update(Message::ListSearchNext);
+        assert_eq!(p.drag.hovered_lyrics(), Some(ListPos::new(2, pane)));
+
+        set_plain(&mut p, pane, &["Beta", "Alpha"]);
+        p.drag.claim_mouse();
+        p.revalidate_lyrics_view(pane);
+
+        let search = p.list_search.as_ref().unwrap();
+        assert_eq!(search.matches, [1]);
+        assert_eq!(p.drag.hovered_lyrics(), Some(ListPos::new(1, pane)));
+        assert_eq!(search.match_position(Some(1)), Some(1));
+        assert!(!p.drag.is_hover_controlled);
+        assert!(p.drag.hover_guard_until.is_none());
+    }
+
+    #[test]
+    fn lyrics_search_reconciliation_preserves_unrelated_hover() {
+        use crate::presentation::model::Shortcut;
+
+        let mut p = player();
+        let pane = p.session.focused;
+        open_lyrics(&mut p, pane, LyricsViewMode::Plain);
+        set_plain(&mut p, pane, &["Alpha", "Beta"]);
+        let _ = p.update(Message::Shortcut(Shortcut::OpenListSearch));
+        let _ = p.update(Message::ListSearchInput("alpha".into()));
+        assert_eq!(p.drag.hovered_lyrics(), Some(ListPos::new(0, pane)));
+
+        p.session.queue.tracks = vec![track("q0"), track("q1")];
+        let track_pos = ListPos::new(1, QUEUE_PANE_ID);
+        p.drag.set_hovered(HoverTarget::Track(track_pos));
+        set_plain(&mut p, pane, &["Beta", "Alpha", "Alpha"]);
+        p.drag.claim_mouse();
+        p.revalidate_lyrics_view(pane);
+
+        let search = p.list_search.as_ref().unwrap();
+        assert_eq!(search.matches, [1, 2]);
+        assert!(p.drag.hovered_lyrics().is_none());
+        assert_eq!(p.drag.hovered_track(), Some(track_pos));
+
+        let other_pos = ListPos::new(0, pane + 1);
+        p.drag.set_hovered(HoverTarget::Lyrics(other_pos));
+        set_plain(&mut p, pane, &["Alpha", "Beta"]);
+        p.drag.claim_mouse();
+        p.revalidate_lyrics_view(pane);
+
+        let search = p.list_search.as_ref().unwrap();
+        assert_eq!(search.matches, [0]);
+        assert_eq!(p.drag.hovered_lyrics(), Some(other_pos));
+    }
+
+    #[test]
+    fn lyrics_search_closes_when_the_view_no_longer_supports_it() {
+        use crate::presentation::model::Shortcut;
+
+        let mut p = player();
+        let pane = p.session.focused;
+        open_lyrics(&mut p, pane, LyricsViewMode::Plain);
+        set_plain(&mut p, pane, &["Alpha", "Beta"]);
+        let _ = p.update(Message::Shortcut(Shortcut::OpenListSearch));
+        assert_eq!(
+            p.list_search.as_ref().unwrap().target,
+            ListSearchTarget::Lyrics
+        );
+
+        let _ = p.update(Message::SetLyricsViewMode(pane, LyricsViewMode::Selectable));
+        assert!(p.list_search.is_none());
+    }
+
+    #[test]
+    fn lyrics_search_closes_when_custom_editor_opens() {
+        let mut p = player();
+        let pane = p.session.focused;
+        p.session.queue.tracks = vec![track("1")];
+        open_lyrics(&mut p, pane, LyricsViewMode::Plain);
+        set_plain(&mut p, pane, &["Alpha", "Beta"]);
+        let _ = p.open_lyrics_search_in(pane);
+        assert!(p.list_search.is_some());
+
+        p.start_custom_lyrics_edit(pane);
+
+        assert!(p.lyrics_in(pane).unwrap().state.editing);
+        assert!(p.list_search.is_none());
+    }
+
+    #[test]
+    fn lyrics_search_closes_when_navigating_to_another_view() {
+        let mut p = player();
+        let pane = p.session.focused;
+        open_lyrics(&mut p, pane, LyricsViewMode::Plain);
+        set_plain(&mut p, pane, &["Alpha", "Beta"]);
+        let _ = p.open_lyrics_search_in(pane);
+        assert!(p.list_search.is_some());
+
+        let _ = p.handle_navigate_to(pane, ViewData::new_playlist(0, "Other".into()));
+
+        assert!(p.list_search.is_none());
+    }
+
+    #[test]
+    fn lyrics_search_closes_when_navigating_back() {
+        let mut p = player();
+        let pane = p.session.focused;
+        let _ = p.handle_show_lyrics(pane);
+        set_plain(&mut p, pane, &["Alpha", "Beta"]);
+        let _ = p.open_lyrics_search_in(pane);
+        assert!(p.list_search.is_some());
+
+        let _ = p.handle_show_lyrics(pane);
+
+        assert!(p.list_search.is_none());
     }
 }

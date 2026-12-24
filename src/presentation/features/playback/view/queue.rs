@@ -9,9 +9,9 @@ use crate::{
     presentation::{
         icons,
         model::{
-            interaction::TrackPos,
+            interaction::ListPos,
             pane::{is_main_pane, PaneId, QUEUE_PANE_ID, RECENT_PANE_ID},
-            Message, MusicPlayer, ViewKind,
+            ListSearchTarget, Message, MusicPlayer, ViewKind,
         },
         theme,
         theme::AppTheme,
@@ -21,8 +21,8 @@ use crate::{
                 icon_style_tab,
             },
             widgets::{
-                empty_state, icon_button, link_button, or_space, track_row_layout, view_track_list,
-                view_track_list_search, view_track_row, virtual_scrollable,
+                empty_state, icon_button, link_button, or_space, track_row_layout,
+                view_list_search, view_track_list, view_track_row, virtual_scrollable,
             },
         },
     },
@@ -36,7 +36,9 @@ pub(crate) fn view_queue_panel(player: &MusicPlayer) -> Element<'_, Message, App
         .width(Length::Fill)
         .style(bg_secondary());
 
-    let list_search = view_track_list_search(player, |owner| !is_main_pane(owner));
+    let list_search = view_list_search(player, ListSearchTarget::Tracks, |owner| {
+        !is_main_pane(owner)
+    });
 
     let view = match player.session.queue.queue_tab {
         QueueTab::Queue => view_queue_tab(player),
@@ -182,7 +184,7 @@ fn view_queue_tab(player: &MusicPlayer) -> Element<'_, Message, AppTheme> {
                 Space::new().into(),
                 track,
                 player,
-                TrackPos::new(0, QUEUE_PANE_ID),
+                ListPos::new(0, QUEUE_PANE_ID),
                 false,
             ))
             .height(theme::ROW_HEIGHT)
@@ -236,10 +238,7 @@ fn up_next_header(
     pane: PaneId,
 ) -> Element<'_, Message, AppTheme> {
     let tr = player.strings;
-    let search_open = player
-        .track_list_search
-        .as_ref()
-        .is_some_and(|fs| fs.pane == pane);
+    let search_open = player.is_list_search_open(pane, ListSearchTarget::Tracks);
     let up_next_text = text(tr.up_next).style(fg_accent()).into();
     Container::new(if can_shuffle {
         tr.direction
@@ -279,6 +278,6 @@ fn view_recently_played_tab(player: &MusicPlayer) -> Element<'_, Message, AppThe
     }
 
     virtual_scrollable(tracks.len(), RECENT_PANE_ID, player, |i| {
-        view_track_row(&tracks[i], TrackPos::new(i, RECENT_PANE_ID), player, false)
+        view_track_row(&tracks[i], ListPos::new(i, RECENT_PANE_ID), player, false)
     })
 }

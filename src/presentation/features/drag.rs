@@ -19,7 +19,7 @@ use crate::{
         },
         ui::ids::{track_list_id, QUEUE_LIST_ID},
         update::{
-            is_main_pane, pane_first_index, BackendResult, Message, MusicPlayer, Task, TrackPos,
+            is_main_pane, pane_first_index, BackendResult, ListPos, Message, MusicPlayer, Task,
             DOUBLE_CLICK_MS, PREPEND, QUEUE_PANE_ID, RECENT_PANE_ID,
         },
     },
@@ -227,7 +227,7 @@ impl MusicPlayer {
             return None;
         }
         let drop_idx = self.compute_drop_idx(pane);
-        Some(DropTarget::Track(TrackPos::new(drop_idx, pane)))
+        Some(DropTarget::Track(ListPos::new(drop_idx, pane)))
     }
 
     fn compute_drop_idx(&self, pane: PaneId) -> usize {
@@ -346,7 +346,7 @@ impl MusicPlayer {
         })
     }
 
-    pub fn handle_track_drop(&mut self, pos: TrackPos) -> Task<Message> {
+    pub fn handle_track_drop(&mut self, pos: ListPos) -> Task<Message> {
         let source = pos.pane;
         let indices = self.dragged_indices(source).to_vec();
 
@@ -397,7 +397,7 @@ impl MusicPlayer {
         }
     }
 
-    pub fn is_dragging_track(&self, pos: TrackPos) -> bool {
+    pub fn is_dragging_track(&self, pos: ListPos) -> bool {
         // Sorted: cloned from the (sorted) selection, or a single index.
         self.dragged_indices(pos.pane)
             .binary_search(&pos.index)
@@ -433,7 +433,7 @@ impl MusicPlayer {
                 };
                 let tracks: Vec<Track> = indices
                     .iter()
-                    .filter_map(|&i| self.get_track_at(TrackPos::new(i, source)))
+                    .filter_map(|&i| self.get_track_at(ListPos::new(i, source)))
                     .collect();
                 return self.insert_tracks_into_server_playlist(target, tracks, drop_idx);
             }
@@ -455,7 +455,7 @@ impl MusicPlayer {
         let clamped = drop_idx.min(self.playlists.playlists[sp].tracks.len());
         let tracks: Vec<Track> = indices
             .iter()
-            .filter_map(|&i| self.get_track_at(TrackPos::new(i, source)))
+            .filter_map(|&i| self.get_track_at(ListPos::new(i, source)))
             .collect();
         let inserted = self.playlists.insert_tracks_at(sp, tracks.iter(), clamped);
         self.save_session();
@@ -759,7 +759,7 @@ mod tests {
         });
     }
 
-    fn start_drag(p: &mut MusicPlayer, pos: TrackPos, at: iced::Point) {
+    fn start_drag(p: &mut MusicPlayer, pos: ListPos, at: iced::Point) {
         p.drag.cursor_pos = at;
         p.drag.pressed = Some(PressedDrag {
             what: Pressed::Track(pos),
@@ -774,7 +774,7 @@ mod tests {
         capture_queue(&mut p);
         start_drag(
             &mut p,
-            TrackPos::new(1, QUEUE_PANE_ID),
+            ListPos::new(1, QUEUE_PANE_ID),
             iced::Point::new(50.0, 40.0),
         );
 
@@ -802,7 +802,7 @@ mod tests {
         });
         start_drag(
             &mut p,
-            TrackPos::new(1, QUEUE_PANE_ID),
+            ListPos::new(1, QUEUE_PANE_ID),
             iced::Point::new(50.0, 40.0),
         );
 
@@ -815,7 +815,7 @@ mod tests {
     fn queue_drop_target_draws_an_insertion_line() {
         let mut p = player_with_queue(5);
         capture_queue(&mut p);
-        p.drag.drop_target = Some(DropTarget::Track(TrackPos::new(2, QUEUE_PANE_ID)));
+        p.drag.drop_target = Some(DropTarget::Track(ListPos::new(2, QUEUE_PANE_ID)));
 
         let rect = p.drop_indicator_rect().expect("queue drops draw a line");
         let rel = 2 - pane_first_index(QUEUE_PANE_ID);
@@ -833,7 +833,7 @@ mod tests {
     fn recent_drop_target_draws_no_insertion_line() {
         let mut p = player_with_queue(5);
         capture_queue(&mut p);
-        p.drag.drop_target = Some(DropTarget::Track(TrackPos::new(2, RECENT_PANE_ID)));
+        p.drag.drop_target = Some(DropTarget::Track(ListPos::new(2, RECENT_PANE_ID)));
 
         assert_eq!(p.drop_indicator_rect(), None);
     }
@@ -932,8 +932,8 @@ mod tests {
         p.next_pane_id = 2;
 
         p.drag.dragged = Some((0, vec![0]));
-        p.drag.drop_target = Some(DropTarget::Track(TrackPos::new(1, 1)));
-        let _ = p.handle_track_drop(TrackPos::new(0, 0));
+        p.drag.drop_target = Some(DropTarget::Track(ListPos::new(1, 1)));
+        let _ = p.handle_track_drop(ListPos::new(0, 0));
 
         let titles: Vec<&str> = p
             .view_data_in(1)

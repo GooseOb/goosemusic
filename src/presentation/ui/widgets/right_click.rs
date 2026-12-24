@@ -25,7 +25,7 @@ use crate::presentation::model::Message;
 /// are observed before delegating and never captured, so hover, press, focus,
 /// and scroll behavior are unchanged.
 ///
-/// `P` is whatever the right-click identifies — a track row's `TrackPos`, or a
+/// `P` is whatever the right-click identifies — a track row's `ListPos`, or a
 /// card's identity — and `make` turns it plus the cursor point into the
 /// message that opens that kind of menu.
 pub struct RightClickArea<'a, P> {

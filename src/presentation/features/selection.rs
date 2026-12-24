@@ -8,7 +8,7 @@ use crate::{
     presentation::{
         model::{
             dialog::Dialog,
-            interaction::TrackPos,
+            interaction::{ListPos, ListSearch, ListSearchTarget},
             pane::{is_main_pane, PaneId, MANUAL_SEARCH_PANE_ID},
             EditManualSearch, ViewKind,
         },
@@ -76,7 +76,7 @@ impl MusicPlayer {
         sel.extend(from.min(to)..=from.max(to));
     }
 
-    pub fn toggle_selection(&mut self, pos: TrackPos) {
+    pub fn toggle_selection(&mut self, pos: ListPos) {
         // The popup picks one result, so a pick replaces the previous one
         // instead of extending a selection.
         if pos.pane == MANUAL_SEARCH_PANE_ID {
@@ -151,8 +151,8 @@ impl MusicPlayer {
         sel.extend(crate::presentation::update::pane_first_index(pane)..count);
     }
 
-    pub fn get_track_ref_at(&self, pos: TrackPos) -> Option<&Track> {
-        let TrackPos { index, pane } = pos;
+    pub fn get_track_ref_at(&self, pos: ListPos) -> Option<&Track> {
+        let ListPos { index, pane } = pos;
         match pane {
             QUEUE_PANE_ID => self.session.queue.tracks.get(index),
             RECENT_PANE_ID => self.session.queue.recently_played.get(index),
@@ -160,7 +160,7 @@ impl MusicPlayer {
         }
     }
 
-    pub fn get_track_at(&self, pos: TrackPos) -> Option<Track> {
+    pub fn get_track_at(&self, pos: ListPos) -> Option<Track> {
         self.get_track_ref_at(pos).cloned()
     }
 
@@ -169,33 +169,48 @@ impl MusicPlayer {
     pub fn get_tracks_at(&self, indices: &[usize], source: PaneId) -> Vec<Track> {
         indices
             .iter()
-            .filter_map(|&i| self.get_track_at(TrackPos::new(i, source)))
+            .filter_map(|&i| self.get_track_at(ListPos::new(i, source)))
             .collect()
     }
 
     /// The hovered track when it belongs to the focused pane. Keyboard
     /// navigation always acts on the focused pane; a hover in another pane is
     /// ignored. Queue/Recent rows live in the global panel and always count.
-    pub fn focused_hovered_track(&self) -> Option<TrackPos> {
+    pub fn focused_hovered_track(&self) -> Option<ListPos> {
         let pos = self.drag.hovered_track()?;
         (!is_main_pane(pos.pane) || pos.pane == self.session.focused).then_some(pos)
     }
 
-    /// Whether `pos` is a match in the active track list search (any occurrence).
-    pub fn is_track_list_match(&self, pos: TrackPos) -> bool {
-        self.track_list_search
+    /// The active in-list search for `pane` and `target`, if any.
+    pub fn list_search_in(&self, pane: PaneId, target: ListSearchTarget) -> Option<&ListSearch> {
+        self.list_search
             .as_ref()
-            .is_some_and(|fs| fs.pane == pos.pane && fs.matches.binary_search(&pos.index).is_ok())
+            .filter(|s| s.pane == pane && s.target == target)
     }
 
-    pub fn track_list_match_position(&self) -> Option<usize> {
-        let current_idx = self.drag.hovered_track()?.index;
-        self.track_list_search
-            .as_ref()?
-            .matches
-            .binary_search(&current_idx)
-            .ok()
-            .map(|p| p + 1)
+    /// The hovered row of `pane`'s list for `target`, if any.
+    pub fn list_search_current_index(
+        &self,
+        pane: PaneId,
+        target: ListSearchTarget,
+    ) -> Option<usize> {
+        match target {
+            ListSearchTarget::Tracks => self.drag.hovered_track(),
+            ListSearchTarget::Lyrics => self.drag.hovered_lyrics(),
+        }
+        .filter(|pos| pos.pane == pane)
+        .map(|pos| pos.index)
+    }
+
+    /// Whether `pos` is a match in the active search for its list kind.
+    pub fn is_list_search_match(&self, pos: ListPos, target: ListSearchTarget) -> bool {
+        self.list_search_in(pos.pane, target)
+            .is_some_and(|s| s.matches.binary_search(&pos.index).is_ok())
+    }
+
+    /// Whether `pane` has an active search for `target`.
+    pub fn is_list_search_open(&self, pane: PaneId, target: ListSearchTarget) -> bool {
+        self.list_search_in(pane, target).is_some()
     }
 
     /// Counts the queue's now-playing entry at index 0, which the queue's
@@ -268,8 +283,8 @@ mod tests {
         let mut p = player();
         p.session.queue.recently_played.push_back(track("1"));
         p.session.queue.recently_played.push_back(track("2"));
-        let pos0 = TrackPos::new(0, RECENT_PANE_ID);
-        let pos1 = TrackPos::new(1, RECENT_PANE_ID);
+        let pos0 = ListPos::new(0, RECENT_PANE_ID);
+        let pos1 = ListPos::new(1, RECENT_PANE_ID);
 
         assert!(p.selection_in(RECENT_PANE_ID).is_empty());
         p.toggle_selection(pos0);
@@ -290,8 +305,8 @@ mod tests {
         p.session.queue.tracks = vec![track("1"), track("2")];
         p.view_data_mut().set_tracks(vec![track("1")]);
 
-        let q = TrackPos::new(0, QUEUE_PANE_ID);
-        let a = TrackPos::new(0, p.session.focused);
+        let q = ListPos::new(0, QUEUE_PANE_ID);
+        let a = ListPos::new(0, p.session.focused);
         p.toggle_selection(q);
         p.toggle_selection(a);
         assert_eq!(p.selection_in(QUEUE_PANE_ID), &[0]);

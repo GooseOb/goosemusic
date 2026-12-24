@@ -4,7 +4,7 @@ pub(crate) use iced::Task;
 use tracing::{error, warn};
 
 pub(crate) use crate::presentation::model::{
-    interaction::TrackPos,
+    interaction::ListPos,
     message::{BackendResult, Message},
     pane::{is_main_pane, pane_first_index, MANUAL_SEARCH_PANE_ID, QUEUE_PANE_ID, RECENT_PANE_ID},
     view_data::ViewData,

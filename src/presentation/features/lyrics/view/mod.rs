@@ -8,17 +8,22 @@ use iced::{
 };
 
 use self::{
-    body::{view_bottom_controls, view_plain_notes, view_synced, view_translation_row},
+    body::{view_bottom_controls, view_displayed_lines, view_translation_row},
     editor::{view_custom_editor, view_select_editor},
 };
 use crate::{
     infrastructure::{lyrics::LyricsProvider, support::load_state::LoadState},
     presentation::{
-        model::{pane::PaneId, LyricsData, LyricsViewMode, Message, MusicPlayer},
+        i18n::Direction,
+        icons,
+        model::{pane::PaneId, ListSearchTarget, LyricsData, LyricsViewMode, Message, MusicPlayer},
         theme::{self, AppTheme},
         ui::{
-            styles::bg_secondary,
-            widgets::{corner_radius, dialog_button, empty_state, loading_state, or_space},
+            styles::{bg_secondary, icon_style_fg},
+            widgets::{
+                corner_radius, dialog_button, empty_state, icon_button, loading_state, or_space,
+                view_list_search,
+            },
         },
     },
 };
@@ -45,7 +50,6 @@ pub(crate) fn view_lyrics<'a>(
         if data.mode == LyricsViewMode::Selectable && lyrics_ready {
             view_select_editor(pane, &data.state.editor)
         } else {
-            let mode = data.mode;
             let scrolled = data.state.scrolled_to;
             let picked = data.state.picked_line;
             let hovered = player
@@ -54,14 +58,14 @@ pub(crate) fn view_lyrics<'a>(
                 .filter(|pos| pos.pane == pane)
                 .map(|pos| pos.index);
             match &data.state.lyrics {
-                LoadState::Ready(_) => match displayed {
-                    Some(lyrics) if lyrics.has_timed() && mode == LyricsViewMode::Synced => {
-                        view_synced(pane, lyrics, scrolled, hovered)
-                    }
-                    Some(_) => view_plain_notes(pane, &data.state.plain_lines, picked, hovered),
-                    // `displayed` is always `Some` once lyrics are ready.
-                    None => empty_state(""),
-                },
+                LoadState::Ready(_) => view_displayed_lines(
+                    player,
+                    pane,
+                    player.lyric_displayed_lines(pane),
+                    scrolled,
+                    picked,
+                    hovered,
+                ),
                 LoadState::Loading => loading_state(tr.looking_up_lyrics),
                 LoadState::Failed(e) => empty_state((tr.couldnt_load_lyrics)(e)),
             }
@@ -90,16 +94,32 @@ pub(crate) fn view_lyrics<'a>(
         None
     };
 
-    let body: Element<'a, Message, AppTheme> = match corner_btn_data {
-        Some((label, msg)) => {
-            Stack::with_children([body, view_corner_button(dialog_button(label).on_press(msg))])
-                .height(Length::Fill)
+    let search_open = player.is_list_search_open(pane, ListSearchTarget::Lyrics);
+    let search_btn =
+        (lyrics_ready && player.lyric_search_supported(pane) && !search_open).then(|| {
+            icon_button(icons::SEARCH_ICON, theme::ICON_SIZE_LG, icon_style_fg())
+                .padding(theme::SPACING_SM)
+                .on_press(Message::OpenLyricsSearch(pane))
                 .into()
-        }
-        None => Container::new(body).height(Length::Fill).into(),
+        });
+    let body: Element<'a, Message, AppTheme> = if search_btn.is_some() || corner_btn_data.is_some()
+    {
+        let corner_buttons = search_btn
+            .into_iter()
+            .chain(corner_btn_data.map(|(label, msg)| dialog_button(label).on_press(msg).into()));
+        Stack::with_children([body, view_corner_buttons(tr.direction, corner_buttons)])
+            .height(Length::Fill)
+            .into()
+    } else {
+        Container::new(body).height(Length::Fill).into()
     };
 
     Column::with_children([
+        or_space(view_list_search(
+            player,
+            ListSearchTarget::Lyrics,
+            |owner| owner == pane,
+        )),
         body,
         or_space(note_visible.then(|| view_note_block(pane, data))),
         or_space(
@@ -131,11 +151,12 @@ fn view_note_block(pane: PaneId, data: &LyricsData) -> Element<'_, Message, AppT
         .into()
 }
 
-fn view_corner_button<'a>(
-    btn: impl Into<Element<'a, Message, AppTheme>>,
+fn view_corner_buttons<'a>(
+    dir: Direction,
+    buttons: impl DoubleEndedIterator<Item = Element<'a, Message, AppTheme>>,
 ) -> Element<'a, Message, AppTheme> {
     Container::new(opaque(
-        Container::new(btn)
+        Container::new(dir.row(buttons).spacing(theme::SPACING_SM))
             .width(Length::Shrink)
             .style(|theme| container::Style {
                 background: Some(theme.palette.bg_secondary.into()),

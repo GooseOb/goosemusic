@@ -207,6 +207,7 @@ pub const STRINGS: Strings = Strings {
 
     find_in_list: "Sök i listan…",
     find_in_list_button: "Sök i listan",
+    find_in_lyrics: "Sök i låttexten…",
     scope_songs: "Låtar",
     scope_videos: "Videor",
     scope_artists: "Artister",

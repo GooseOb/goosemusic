@@ -7,52 +7,55 @@ use iced::{
 use super::{button::icon_button, primary_selection::selectable_input};
 use crate::presentation::{
     icons,
-    model::{pane::PaneId, Message, MusicPlayer},
+    model::{interaction::ListSearchTarget, pane::PaneId, Message, MusicPlayer},
     theme,
     theme::AppTheme,
     ui::{
-        ids::TRACK_LIST_SEARCH_ID,
+        ids::LIST_SEARCH_ID,
         styles::{fg_secondary, icon_style_fg},
     },
 };
 
-pub(crate) fn view_track_list_search(
+pub(crate) fn view_list_search(
     player: &MusicPlayer,
+    target: ListSearchTarget,
     belongs: impl Fn(PaneId) -> bool,
 ) -> Option<Element<'_, Message, AppTheme>> {
-    let fs = player
-        .track_list_search
+    let search = player
+        .list_search
         .as_ref()
-        .filter(|fs| belongs(fs.pane))?;
-
+        .filter(|search| search.target == target && belongs(search.pane))?;
+    let current = player.list_search_current_index(search.pane, target);
+    let placeholder = match target {
+        ListSearchTarget::Tracks => player.strings.find_in_list,
+        ListSearchTarget::Lyrics => player.strings.find_in_lyrics,
+    };
     let count = (player.strings.list_match_pos)(
-        player.track_list_match_position().unwrap_or(0),
-        fs.matches.len(),
+        search.match_position(current).unwrap_or(0),
+        search.matches.len(),
     );
-
     let dir = player.strings.direction;
     let input = selectable_input(
-        &fs.query,
-        text_input(player.strings.find_in_list, &fs.query)
-            .id(TRACK_LIST_SEARCH_ID)
-            .on_input(Message::TrackListSearchInput)
+        &search.query,
+        text_input(placeholder, &search.query)
+            .id(LIST_SEARCH_ID)
+            .on_input(Message::ListSearchInput)
             .align_x(dir.align())
             .padding([theme::SPACING_XS, theme::SPACING_SM]),
     );
 
     let prev = icon_button(icons::CHEVRON_UP_ICON, theme::ICON_SIZE_MD, icon_style_fg())
-        .on_press(Message::TrackListSearchPrev);
+        .on_press(Message::ListSearchPrev);
     let next = icon_button(
         icons::CHEVRON_DOWN_ICON,
         theme::ICON_SIZE_MD,
         icon_style_fg(),
     )
-    .on_press(Message::TrackListSearchNext);
-
+    .on_press(Message::ListSearchNext);
     let close = icon_button(icons::CLOSE_ICON, theme::ICON_SIZE_MD, icon_style_fg())
-        .on_press(Message::TrackListSearchClose);
+        .on_press(Message::ListSearchClose);
 
-    let bar = dir
+    let row = dir
         .row(
             [
                 close.into(),
@@ -67,7 +70,7 @@ pub(crate) fn view_track_list_search(
         .align_y(alignment::Vertical::Center);
 
     Some(
-        Container::new(bar)
+        Container::new(row)
             .padding([theme::SPACING_SM, theme::SPACING_MD])
             .into(),
     )

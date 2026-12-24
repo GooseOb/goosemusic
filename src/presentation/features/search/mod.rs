@@ -7,7 +7,7 @@ use crate::{
     infrastructure::{data::library::Card, providers, support::load_state::LoadState},
     presentation::{
         features::operation::CaptureSearchHistoryRows,
-        model::{pane::PaneId, view_data::RadioData, ViewKind},
+        model::{interaction::ListPos, pane::PaneId, view_data::RadioData, ViewKind},
         update::{BackendResult, Message, MusicPlayer, Task, ViewData},
     },
 };
@@ -75,7 +75,7 @@ impl MusicPlayer {
     pub fn handle_search_execute(&mut self, pane: PaneId) -> Task<Message> {
         if self.pane(pane).show_search_history {
             if let Some(i) = self.drag.hovered_search_history() {
-                return self.handle_search_history_select(pane, i);
+                return self.handle_search_history_select(ListPos::new(i, pane));
             }
         }
         self.run_search(pane)
@@ -242,23 +242,31 @@ impl MusicPlayer {
         });
     }
 
-    pub fn handle_search_history_select(&mut self, pane: PaneId, index: usize) -> Task<Message> {
-        let query = self.pane(pane).last_filtered_history.get(index).cloned();
+    pub fn handle_search_history_select(&mut self, pos: ListPos) -> Task<Message> {
+        let query = self
+            .pane(pos.pane)
+            .last_filtered_history
+            .get(pos.index)
+            .cloned();
         if let Some(query) = query {
-            self.pane_mut(pane).search_query = query;
-            self.pane_mut(pane).show_search_history = false;
+            self.pane_mut(pos.pane).search_query = query;
+            self.pane_mut(pos.pane).show_search_history = false;
             self.drag.clear_hovered_search_history();
-            self.run_search(pane)
+            self.run_search(pos.pane)
         } else {
             Task::none()
         }
     }
 
-    pub fn handle_delete_search_history(&mut self, pane: PaneId, index: usize) {
-        let query = self.pane(pane).last_filtered_history.get(index).cloned();
+    pub fn handle_delete_search_history(&mut self, pos: ListPos) {
+        let query = self
+            .pane(pos.pane)
+            .last_filtered_history
+            .get(pos.index)
+            .cloned();
         if let Some(query) = query {
             self.search_history.remove(&query);
-            self.update_search_history(pane);
+            self.update_search_history(pos.pane);
         }
     }
 

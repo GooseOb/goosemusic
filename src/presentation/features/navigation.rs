@@ -2,7 +2,7 @@ use crate::{
     domain::catalog::SearchScope,
     presentation::{
         model::{
-            interaction::TrackPos,
+            interaction::ListPos,
             pane::{PaneId, SplitDir, MAX_PANES},
             Dialog, Palette, PaletteMode, Pane, ViewKind,
         },
@@ -57,6 +57,7 @@ impl MusicPlayer {
     /// The entry already lives at `nav_history[nav_history_pos]`, so nothing
     /// has to be copied back into the pane.
     pub(super) fn after_nav_change(&mut self, pane: PaneId) -> Task<Message> {
+        self.close_list_search_in(pane);
         self.drag.clear_hovered_lyrics_in(pane);
         let lyrics_task = self.enter_lyrics_view(pane);
         if matches!(&self.view_data_in(pane).kind, ViewKind::Home(_)) {
@@ -89,6 +90,7 @@ impl MusicPlayer {
     /// slot while leaving `nav_history[pos]` (the outgoing view) intact, so
     /// overwriting the live slot never clobbers the entry Back can return to.
     pub(crate) fn push_new_view(&mut self, pane: PaneId, data: ViewData) -> Task<Message> {
+        self.close_list_search_in(pane);
         // Showing content in a pane focuses it (click-to-focus for drill-downs,
         // search, radio, and playlist jumps).
         self.session.focused = pane;
@@ -194,7 +196,7 @@ impl MusicPlayer {
             .iter()
             .position(|t| t.same_identity(&track));
         if let Some(index) = index {
-            nav_task = nav_task.chain(self.move_hovered(TrackPos::new(index, pane)));
+            nav_task = nav_task.chain(self.move_hovered(ListPos::new(index, pane)));
         }
         nav_task
     }
@@ -268,7 +270,7 @@ impl MusicPlayer {
         }
         let first = pane_first_index(new_id);
         if self.track_count_in(new_id) > first {
-            task.chain(self.move_hovered(TrackPos::new(first, new_id)))
+            task.chain(self.move_hovered(ListPos::new(first, new_id)))
         } else {
             self.drag.clear_hovered_track();
             task
@@ -305,13 +307,7 @@ impl MusicPlayer {
             self.drag.hovered = None;
         }
         self.drag.clear_hovered_lyrics_in(pane);
-        if self
-            .track_list_search
-            .as_ref()
-            .is_some_and(|fs| fs.pane == pane)
-        {
-            self.track_list_search = None;
-        }
+        self.close_list_search_in(pane);
         self.bounds.forget_pane(pane);
         self.drag.forget_pane(pane);
         let survivor = self.session.root.remove_leaf(pane);
@@ -402,10 +398,10 @@ impl MusicPlayer {
         let count = self.track_count_in(pane);
         if count > first {
             let index = self.drag.recall_focus(pane).clamp(first, count - 1);
-            self.move_hovered(TrackPos::new(index, pane))
+            self.move_hovered(ListPos::new(index, pane))
         } else if self.lyrics_in(pane).is_some() {
             let index = self.lyrics_entry_index(pane);
-            self.move_hovered_lyrics(pane, index)
+            self.move_hovered_lyrics(ListPos::new(index, pane))
         } else {
             self.drag.clear_hovered_track();
             Task::none()
@@ -741,15 +737,15 @@ mod tests {
         }
         // Hover a row in the unfocused pane: keyboard actions see nothing.
         p.drag
-            .set_hovered(HoverTarget::Track(TrackPos::new(2, pane)));
+            .set_hovered(HoverTarget::Track(ListPos::new(2, pane)));
         assert_eq!(p.session.focused, fork);
         assert_eq!(p.focused_hovered_track(), None);
 
         // Ctrl+Arrow back reunites focus and hover on the recalled row.
         let _ = p.focus_neighbor(PaneDir::Right);
         assert_eq!(p.session.focused, pane);
-        assert_eq!(p.drag.hovered_track(), Some(TrackPos::new(2, pane)));
-        assert_eq!(p.focused_hovered_track(), Some(TrackPos::new(2, pane)));
+        assert_eq!(p.drag.hovered_track(), Some(ListPos::new(2, pane)));
+        assert_eq!(p.focused_hovered_track(), Some(ListPos::new(2, pane)));
 
         // Moving onto an empty pane clears the hover instead of leaving it
         // stale in the old pane.
@@ -764,7 +760,7 @@ mod tests {
         use crate::presentation::{
             features::lyrics::test_support::open_lyrics,
             model::{
-                interaction::{HoverTarget, LyricsPos},
+                interaction::{HoverTarget, ListPos},
                 LyricsViewMode,
             },
         };
@@ -779,7 +775,7 @@ mod tests {
         assert_eq!(p.session.focused, pane);
         assert_eq!(
             p.drag.hovered,
-            Some(HoverTarget::Lyrics(LyricsPos::new(0, pane)))
+            Some(HoverTarget::Lyrics(ListPos::new(0, pane)))
         );
     }
 
@@ -814,20 +810,20 @@ mod tests {
         // Keyboard-owned hover follows focus into the fork's first row.
         p.drag.is_hover_controlled = true;
         p.drag
-            .set_hovered(HoverTarget::Track(TrackPos::new(2, pane)));
+            .set_hovered(HoverTarget::Track(ListPos::new(2, pane)));
         let _ = p.split_pane(pane, SplitDir::Horizontal);
         let fork = p.session.focused;
         assert_ne!(fork, pane);
-        assert_eq!(p.drag.hovered_track(), Some(TrackPos::new(0, fork)));
-        assert_eq!(p.focused_hovered_track(), Some(TrackPos::new(0, fork)));
+        assert_eq!(p.drag.hovered_track(), Some(ListPos::new(0, fork)));
+        assert_eq!(p.focused_hovered_track(), Some(ListPos::new(0, fork)));
 
         // Mouse-owned hover tells the truth about the cursor: left alone.
         // (Re-split from the fork so the source hover is foreign to it.)
         p.drag.is_hover_controlled = false;
         p.drag
-            .set_hovered(HoverTarget::Track(TrackPos::new(1, pane)));
+            .set_hovered(HoverTarget::Track(ListPos::new(1, pane)));
         let _ = p.split_pane(fork, SplitDir::Horizontal);
-        assert_eq!(p.drag.hovered_track(), Some(TrackPos::new(1, pane)));
+        assert_eq!(p.drag.hovered_track(), Some(ListPos::new(1, pane)));
     }
 
     #[test]
@@ -940,7 +936,7 @@ mod tests {
         assert!(matches!(p.view_data().kind, ViewKind::SongRadio(_)));
         assert_eq!(
             p.drag.hovered_track(),
-            Some(TrackPos::new(0, p.session.focused))
+            Some(ListPos::new(0, p.session.focused))
         );
     }
 }

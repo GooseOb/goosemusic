@@ -17,7 +17,10 @@ use crate::{
     presentation::{
         icons,
         model::{
-            interaction::HoverTarget, pane::PaneId, view_data::SearchData, Message, MusicPlayer,
+            interaction::{HoverTarget, ListPos},
+            pane::PaneId,
+            view_data::SearchData,
+            Message, MusicPlayer,
         },
         theme,
         theme::AppTheme,
@@ -196,7 +199,7 @@ pub(crate) fn view_search_history(
                                 text_color,
                                 ..Default::default()
                             })
-                            .on_press(Message::SearchHistorySelected(pane, i))
+                            .on_press(Message::SearchHistorySelected(ListPos::new(i, pane)))
                             .into(),
                             icon_button(
                                 icons::DELETE_ICON,
@@ -204,7 +207,7 @@ pub(crate) fn view_search_history(
                                 icon_style_fg_secondary(),
                             )
                             .style(button_style_hist())
-                            .on_press(Message::DeleteSearchHistory(pane, i))
+                            .on_press(Message::DeleteSearchHistory(ListPos::new(i, pane)))
                             .into(),
                         ]
                         .into_iter(),

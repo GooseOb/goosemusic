@@ -6,7 +6,7 @@ use crate::{
     infrastructure::{data::JsonFileStore, providers},
     presentation::{
         model::{pane::PaneId, ViewKind},
-        update::{Message, MusicPlayer, Task, TrackPos, ViewData, PREPEND},
+        update::{ListPos, Message, MusicPlayer, Task, ViewData, PREPEND},
     },
 };
 
@@ -71,7 +71,7 @@ impl MusicPlayer {
         }
     }
 
-    pub fn toggle_track_like_at(&mut self, pos: TrackPos) {
+    pub fn toggle_track_like_at(&mut self, pos: ListPos) {
         if let Some(track) = self.get_track_at(pos) {
             self.toggle_track_like(track);
         }
@@ -332,7 +332,7 @@ impl MusicPlayer {
     pub fn handle_remove_from_trashbin(&mut self, pane: PaneId, indices: &[usize]) {
         let keys: std::collections::HashSet<String> = indices
             .iter()
-            .filter_map(|&i| self.get_track_at(TrackPos::new(i, pane)))
+            .filter_map(|&i| self.get_track_at(ListPos::new(i, pane)))
             .map(|t| t.cache_key())
             .collect();
         let removed = self.trashbin.remove_keys(&keys);

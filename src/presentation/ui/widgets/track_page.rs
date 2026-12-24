@@ -15,7 +15,7 @@ use crate::{
     infrastructure::support::load_state::LoadState,
     presentation::{
         icons,
-        model::{pane::PaneId, Message, MusicPlayer},
+        model::{pane::PaneId, ListSearchTarget, Message, MusicPlayer},
         theme,
         theme::AppTheme,
         ui::styles::{fg_secondary, icon_style_fg},
@@ -90,10 +90,7 @@ pub(crate) fn track_page_header<'a>(
     browser_url: Option<&str>,
     leading_buttons: impl DoubleEndedIterator<Item = Element<'a, Message, AppTheme>>,
 ) -> Element<'a, Message, AppTheme> {
-    let search_open = player
-        .track_list_search
-        .as_ref()
-        .is_some_and(|fs| fs.pane == pane);
+    let search_open = player.is_list_search_open(pane, ListSearchTarget::Tracks);
     let dir = player.strings.direction;
 
     let find = (player.track_count_in(pane) > 0 && !search_open).then(|| {
