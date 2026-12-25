@@ -482,7 +482,7 @@ pub fn home_sections() -> Result<Vec<crate::domain::catalog::HomeSection>> {
 
 pub fn download(track: &Track, download_dir: &std::path::Path) -> Result<String> {
     let id = track.provider_id(ProviderId::Audius).unwrap_or("download");
-    let output_path = crate::infrastructure::providers::download_file_path(download_dir, id);
+    let output_path = crate::infrastructure::providers::download_file_path(download_dir, id)?;
     // Streaming responses have no overall deadline: a long track must not be
     // cut off mid-download, but the connect still has to fail fast.
     crate::infrastructure::providers::download_to_file(

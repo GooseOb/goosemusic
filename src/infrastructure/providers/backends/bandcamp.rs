@@ -459,7 +459,7 @@ pub fn download(track: &Track, download_dir: &std::path::Path) -> Result<String>
     let id = track
         .provider_id(ProviderId::Bandcamp)
         .unwrap_or("download");
-    let output_path = crate::infrastructure::providers::download_file_path(download_dir, id);
+    let output_path = crate::infrastructure::providers::download_file_path(download_dir, id)?;
     crate::infrastructure::providers::download_to_file(
         net::stream_agent()
             .get(&url)

@@ -1,8 +1,11 @@
 //! Child-process helpers and the shared async runtime used by provider backends.
 
 use std::{
+    ffi::OsString,
     io::{Read, Write},
+    path::{Path, PathBuf},
     process::{Command, Output, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -130,29 +133,180 @@ where
         .map_err(|error| anyhow::anyhow!("{what}: {error}"))
 }
 
-/// Ensure `dir` exists and join `{id}.mp3` — the shared download-path preamble.
-pub(crate) fn download_file_path(dir: &std::path::Path, id: &str) -> std::path::PathBuf {
-    let _ = std::fs::create_dir_all(dir);
-    dir.join(format!("{id}.mp3"))
+/// Ensure `dir` exists and join the sanitized `{id}.mp3` — the shared
+/// download-path preamble. The id is a single path segment, so a server-supplied
+/// id cannot escape `dir`.
+pub(crate) fn download_file_path(dir: &Path, id: &str) -> Result<PathBuf> {
+    let segment = crate::util::file_segment(id);
+    if segment.is_empty() {
+        anyhow::bail!("download id is empty");
+    }
+    std::fs::create_dir_all(dir).context("download directory not creatable")?;
+    Ok(dir.join(format!("{segment}.mp3")))
+}
+
+fn create_download_temp(
+    dir: &Path,
+    file_name: &std::ffi::OsStr,
+) -> Result<(PathBuf, std::fs::File)> {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    for _ in 0..16 {
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let mut name = OsString::from(".");
+        name.push(file_name);
+        name.push(format!(".{}.{n}.tmp", std::process::id()));
+        let path = dir.join(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(file) => return Ok((path, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error).context("download file not writable"),
+        }
+    }
+    anyhow::bail!("could not create a temporary download file")
 }
 
 /// Stream a request's body into `path`, rejecting an empty download. `what`
-/// names the source backend in the error text.
+/// names the source backend in the error text. The body is written to a
+/// temporary file beside `path` and renamed over it only once complete, so a
+/// failed or empty download never truncates an existing file.
 pub(crate) fn download_to_file(
     request: ureq::RequestBuilder<ureq::typestate::WithoutBody>,
-    path: &std::path::Path,
+    path: &Path,
     what: &str,
 ) -> Result<()> {
     let mut response = request
         .call()
         .with_context(|| format!("{what} download failed"))?;
-    let mut file = std::fs::File::create(path).context("download file not writable")?;
-    std::io::copy(&mut response.body_mut().as_reader(), &mut file)
-        .with_context(|| format!("{what} download failed"))?;
-    file.flush().context("download flush failed")?;
-    if file.metadata().is_ok_and(|meta| meta.len() == 0) {
-        let _ = std::fs::remove_file(path);
-        anyhow::bail!("{what} download was empty");
+    let dir = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let file_name = path.file_name().context("download path has no file name")?;
+    let (temp_path, mut file) = create_download_temp(dir, file_name)?;
+    let written = (|| -> Result<()> {
+        std::io::copy(&mut response.body_mut().as_reader(), &mut file)
+            .with_context(|| format!("{what} download failed"))?;
+        file.flush().context("download flush failed")?;
+        if file.metadata().is_ok_and(|meta| meta.len() == 0) {
+            anyhow::bail!("{what} download was empty");
+        }
+        file.sync_all().context("download sync failed")?;
+        drop(file);
+        std::fs::rename(&temp_path, path).context("download replace failed")?;
+        Ok(())
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp_path);
     }
-    Ok(())
+    written
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    static TEST_DIR: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let n = TEST_DIR.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("goosemusic-{name}-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn serve_response(response: String) -> String {
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 8192];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(response.as_bytes());
+        });
+        format!("http://{addr}/track.mp3")
+    }
+
+    fn ok_response(body: &str) -> String {
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    fn dir_entries(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn download_paths_are_sanitized() {
+        let dir = temp_dir("download-path");
+        let path = download_file_path(&dir, "../../escape").unwrap();
+        assert_eq!(path, dir.join("..%2F..%2Fescape.mp3"));
+        assert!(path.starts_with(&dir));
+        assert_eq!(
+            download_file_path(&dir, "abc-123").unwrap(),
+            dir.join("abc-123.mp3")
+        );
+        assert!(download_file_path(&dir, "").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn successful_download_replaces_existing_file() {
+        let dir = temp_dir("download-ok");
+        let path = dir.join("track.mp3");
+        std::fs::write(&path, b"old").unwrap();
+        let url = serve_response(ok_response("new audio bytes"));
+
+        download_to_file(ureq::agent().get(&url), &path, "Test").unwrap();
+
+        assert_eq!(std::fs::read(&path).unwrap(), b"new audio bytes".to_vec());
+        assert_eq!(dir_entries(&dir), vec!["track.mp3"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn empty_download_preserves_existing_file() {
+        let dir = temp_dir("download-empty");
+        let path = dir.join("track.mp3");
+        std::fs::write(&path, b"keep").unwrap();
+        let url = serve_response(ok_response(""));
+
+        let error = download_to_file(ureq::agent().get(&url), &path, "Test").unwrap_err();
+
+        assert!(format!("{error:#}").contains("empty"), "{error:#}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"keep".to_vec());
+        assert_eq!(dir_entries(&dir), vec!["track.mp3"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn truncated_download_preserves_existing_file() {
+        let dir = temp_dir("download-truncated");
+        let path = dir.join("track.mp3");
+        std::fs::write(&path, b"keep").unwrap();
+        let url = serve_response(
+            "HTTP/1.1 200 OK\r\nContent-Length: 20\r\nConnection: close\r\n\r\nshort".to_string(),
+        );
+
+        let result = download_to_file(ureq::agent().get(&url), &path, "Test");
+
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"keep".to_vec());
+        assert_eq!(dir_entries(&dir), vec!["track.mp3"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

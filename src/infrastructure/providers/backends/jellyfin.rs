@@ -1193,7 +1193,7 @@ pub fn download(
         .provider_id(provider)
         .context("Jellyfin track has no server id")?;
     let url = download_url(&config, &session, id);
-    let output_path = download_file_path(download_dir, id);
+    let output_path = download_file_path(download_dir, id)?;
     crate::infrastructure::providers::download_to_file(
         net::stream_agent().get(&url),
         &output_path,

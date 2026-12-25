@@ -565,6 +565,6 @@ pub fn download(track: &Track, download_dir: &std::path::Path) -> Result<String>
     let id = track
         .provider_id(ProviderId::SoundCloud)
         .unwrap_or("download");
-    let output_path = crate::infrastructure::providers::download_file_path(download_dir, id);
+    let output_path = crate::infrastructure::providers::download_file_path(download_dir, id)?;
     ytdlp::download_audio(&url, output_path.to_string_lossy().as_ref(), &[])
 }

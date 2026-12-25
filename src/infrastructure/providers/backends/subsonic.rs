@@ -633,7 +633,7 @@ pub fn download(
         .stream_url(id, &StreamOptions::new().format("mp3"))
         .map(|url| url.to_string())
         .context("Subsonic track has no stream URL")?;
-    let output_path = download_file_path(download_dir, id);
+    let output_path = download_file_path(download_dir, id)?;
     crate::infrastructure::providers::download_to_file(
         crate::infrastructure::support::net::stream_agent().get(&url),
         &output_path,

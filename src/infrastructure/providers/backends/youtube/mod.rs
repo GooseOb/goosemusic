@@ -1176,7 +1176,7 @@ pub fn download(
         .nth(1)
         .and_then(|s| s.split('&').next())
         .unwrap_or("download");
-    let output_path = crate::infrastructure::providers::download_file_path(download_dir, id);
+    let output_path = crate::infrastructure::providers::download_file_path(download_dir, id)?;
     download_audio(video_url, output_path.to_string_lossy().as_ref(), emit)
 }
 
