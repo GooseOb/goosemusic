@@ -4,7 +4,7 @@ use tracing::debug;
 
 use super::{error, warn, BackendResult, Message, MusicPlayer, Task, PREPEND};
 use crate::{
-    domain::library::Track,
+    domain::{library::Track, listening::PlayEndReason},
     infrastructure::{data::JsonFileStore, providers, providers::SearchTab},
     presentation::model::{
         dependency_dialog::DepStatus,
@@ -624,7 +624,7 @@ impl MusicPlayer {
         if let Some(meta) = meta {
             self.apply_album_meta(pane, idx, meta);
         }
-        if play && count > 0 {
+        if play && count > 0 && self.pane(pane).nav_history_pos == idx {
             self.handle_play_track(crate::presentation::model::interaction::ListPos::new(
                 0, pane,
             ));
@@ -681,16 +681,18 @@ impl MusicPlayer {
             }
 
             if play {
-                if let Some((pane, slot)) = slot {
-                    let queue = self
-                        .slot_tracks(pane, slot)
-                        .get(pos.index..)
-                        .unwrap_or(&[])
-                        .to_vec();
-                    self.set_queue(queue);
-                    self.record_now_playing_origin();
-                } else {
-                    self.handle_play_track(pos);
+                match slot {
+                    Some((pane, history_idx)) if self.pane(pane).nav_history_pos == history_idx => {
+                        let queue = self
+                            .slot_tracks(pane, history_idx)
+                            .get(pos.index..)
+                            .unwrap_or(&[])
+                            .to_vec();
+                        self.set_queue(queue);
+                        self.record_now_playing_origin();
+                    }
+                    None if !is_main_pane(pos.pane) => self.handle_play_track(pos),
+                    _ => {}
                 }
             } else {
                 self.spawn_download_thread_for(provider, original);
@@ -747,6 +749,9 @@ impl MusicPlayer {
                 self.notify((self.strings.update_applied)(&version));
                 self.update_status =
                     crate::presentation::features::updates::UpdateStatus::UpdateApplied { version };
+                self.finish_and_flush_stats(PlayEndReason::AppClosed);
+                self.session.save();
+                self.session_dirty = false;
                 std::thread::spawn(|| {
                     std::thread::sleep(std::time::Duration::from_secs(2));
                     std::process::exit(0);
@@ -765,8 +770,12 @@ impl MusicPlayer {
 mod tests {
     use super::*;
     use crate::{
+        domain::catalog::ProviderId,
         infrastructure::data::config,
-        presentation::{model::ViewData, test_support::track},
+        presentation::{
+            model::{interaction::ListPos, ViewData},
+            test_support::{track, track_from},
+        },
     };
 
     #[test]
@@ -880,5 +889,117 @@ mod tests {
         p.play_after_browse.insert(7);
         let _ = p.handle_tick();
         assert!(p.play_after_browse.is_empty());
+    }
+
+    #[test]
+    fn browse_play_is_skipped_after_navigation_moves_on() {
+        let mut p = MusicPlayer::new_with(config::Config::default());
+        let rid = p.request_ids.next();
+        let origin = ViewData {
+            request_id: rid,
+            ..Default::default()
+        };
+        let other = ViewData::default();
+        p.reset_test_pane(vec![origin, other]);
+        let pane = p.session.focused;
+        p.pane_mut(pane).nav_history_pos = 1;
+        p.play_after_browse.insert(rid);
+
+        let fetched = track_from(ProviderId::MusicBrainz, "fetched");
+        p.process_browse_results(rid, vec![fetched], None);
+
+        assert!(p.session.queue.current().is_none());
+        assert_eq!(
+            p.pane(pane).nav_history[0].tracks()[0].primary_id(),
+            "fetched"
+        );
+        assert!(p.pane(pane).nav_history[1].tracks().is_empty());
+    }
+
+    #[test]
+    fn browse_play_starts_when_the_target_slot_is_still_active() {
+        let mut p = MusicPlayer::new_with(config::Config::default());
+        let rid = p.request_ids.next();
+        let origin = ViewData {
+            request_id: rid,
+            ..Default::default()
+        };
+        p.reset_test_pane(vec![origin]);
+        p.play_after_browse.insert(rid);
+        let fetched = track_from(ProviderId::MusicBrainz, "fetched");
+
+        p.process_browse_results(rid, vec![fetched], None);
+
+        assert_eq!(
+            p.session.queue.current().map(Track::primary_id),
+            Some("fetched")
+        );
+    }
+
+    fn provider_resolution_track(id: &str) -> Track {
+        track_from(ProviderId::MusicBrainz, id)
+    }
+
+    fn provider_resolution_view(rid: u64, track: &Track) -> ViewData {
+        let mut view = ViewData {
+            request_id: rid,
+            ..Default::default()
+        };
+        view.set_tracks(vec![track.clone()]);
+        view
+    }
+
+    #[test]
+    fn provider_resolution_does_not_autoplay_after_navigation() {
+        let mut p = MusicPlayer::new_with(config::Config::default());
+        let rid = p.request_ids.next();
+        let original = provider_resolution_track("a");
+        let origin = provider_resolution_view(rid, &original);
+        let other = ViewData::new_playlist(1, "B".into());
+        p.reset_test_pane(vec![origin, other]);
+        let pane = p.session.focused;
+        p.pane_mut(pane).nav_history_pos = 1;
+
+        p.apply_provider_resolution(
+            original,
+            ProviderId::MusicBrainz,
+            Some(provider_resolution_track("resolved")),
+            rid,
+            ListPos::new(0, pane),
+            true,
+        );
+
+        assert!(p.session.queue.current().is_none());
+        assert_eq!(
+            p.pane(pane).nav_history[0].tracks()[0].provider_id(ProviderId::MusicBrainz),
+            Some("resolved")
+        );
+    }
+
+    #[test]
+    fn provider_resolution_plays_when_the_target_slot_is_still_active() {
+        let mut p = MusicPlayer::new_with(config::Config::default());
+        let rid = p.request_ids.next();
+        let original = provider_resolution_track("a");
+        let origin = provider_resolution_view(rid, &original);
+        p.reset_test_pane(vec![origin]);
+        let pane = p.session.focused;
+
+        p.apply_provider_resolution(
+            original,
+            ProviderId::MusicBrainz,
+            Some(provider_resolution_track("resolved")),
+            rid,
+            ListPos::new(0, pane),
+            true,
+        );
+
+        assert_eq!(
+            p.session
+                .queue
+                .current()
+                .and_then(|track| track.provider_id(ProviderId::MusicBrainz)),
+            Some("resolved")
+        );
     }
 }

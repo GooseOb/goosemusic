@@ -35,6 +35,17 @@ impl MusicPlayer {
         self.session_dirty = false;
     }
 
+    /// Persist the session immediately, bypassing the throttled path so close
+    /// and exit handlers do not lose the last state change.
+    pub fn flush_session_now(&mut self) {
+        if !self.session_dirty {
+            return;
+        }
+        self.last_session_flush = std::time::Instant::now();
+        self.session.save();
+        self.session_dirty = false;
+    }
+
     pub fn restore_session(&mut self) {
         self.session = SessionState::load_migrated();
         if self.session.panes.is_empty() {
@@ -116,5 +127,24 @@ impl MusicPlayer {
                 + crate::presentation::update::tick::NOTIFICATION_DURATION,
             is_error: true,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::infrastructure::data::config;
+
+    #[test]
+    fn flush_session_now_bypasses_the_throttle() {
+        let mut p = MusicPlayer::new_with(config::Config::default());
+        p.session_dirty = true;
+        p.last_session_flush = std::time::Instant::now();
+
+        p.flush_session();
+        assert!(p.session_dirty);
+
+        p.flush_session_now();
+        assert!(!p.session_dirty);
     }
 }

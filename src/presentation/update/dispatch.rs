@@ -133,7 +133,7 @@ impl crate::presentation::model::MusicPlayer {
             }
             Message::WindowClose => {
                 self.finish_and_flush_stats(PlayEndReason::AppClosed);
-                self.flush_session();
+                self.flush_session_now();
                 Task::none()
             }
             Message::CursorMoved(pos) => self.handle_cursor_moved(pos),

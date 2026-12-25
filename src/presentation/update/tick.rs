@@ -146,16 +146,14 @@ impl MusicPlayer {
         if !(s.stream_finished && !s.is_playing && !self.track_loading) {
             return;
         }
+        self.audio.clear_stream_finished();
         self.finish_listen(PlayEndReason::Completed);
         if self.session.repeat {
             if let Some(track) = self.session.queue.current().cloned() {
                 self.play_track_internal(&track, track.source);
             }
-            self.audio.clear_stream_finished();
         } else if self.session.queue.current().is_some() {
             self.next_track();
-        } else {
-            self.audio.clear_stream_finished();
         }
     }
 
@@ -168,5 +166,67 @@ impl MusicPlayer {
             self.send_media_update();
             self.media_controls_dirty = false;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        domain::library::Track,
+        infrastructure::{audio::PlayerState, data::config},
+    };
+
+    fn finished_state() -> PlayerState {
+        PlayerState {
+            is_playing: false,
+            duration: 10.0,
+            progress: 10.0,
+            volume: 1.0,
+            stream_finished: true,
+            cache_ready: false,
+            has_output: true,
+            error: None,
+            client_event: None,
+            outdated_hint: false,
+        }
+    }
+
+    fn queued_tracks() -> Vec<Track> {
+        ["a", "b"]
+            .into_iter()
+            .map(|title| Track {
+                title: title.into(),
+                ..Track::default()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn auto_advance_moves_to_the_next_track() {
+        let mut p = MusicPlayer::new_with(config::Config::default());
+        p.session.queue.tracks = queued_tracks();
+
+        p.auto_advance(&finished_state());
+
+        assert_eq!(
+            p.session.queue.current().map(|t| t.title.as_str()),
+            Some("b")
+        );
+    }
+
+    #[test]
+    fn auto_advance_repeats_the_current_track() {
+        let mut p = MusicPlayer::new_with(config::Config::default());
+        p.session.repeat = true;
+        p.session.queue.tracks = queued_tracks();
+
+        p.auto_advance(&finished_state());
+
+        assert_eq!(
+            p.session.queue.current().map(|t| t.title.as_str()),
+            Some("a")
+        );
+        assert_eq!(p.session.queue.tracks.len(), 2);
     }
 }

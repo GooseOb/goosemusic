@@ -492,8 +492,13 @@ impl MusicPlayer {
     }
 
     pub fn handle_remove_from_queue_batch(&mut self, indices: &[usize]) {
-        let removed = crate::util::remove_at(&mut self.session.queue.tracks, indices);
-        remap_removed_indices(&mut self.queue_selected_indices, indices);
+        let removable: Vec<usize> = indices
+            .iter()
+            .copied()
+            .filter(|&index| index != 0)
+            .collect();
+        let removed = crate::util::remove_at(&mut self.session.queue.tracks, &removable);
+        remap_removed_indices(&mut self.queue_selected_indices, &removable);
         self.media_controls_dirty = true;
         self.save_session();
         let tr = self.strings;
@@ -554,7 +559,6 @@ impl MusicPlayer {
     }
 
     pub fn previous_track(&mut self) {
-        self.finish_listen(PlayEndReason::Skipped);
         let Some(prev_pos) = self
             .session
             .queue
@@ -562,6 +566,7 @@ impl MusicPlayer {
         else {
             return;
         };
+        self.finish_listen(PlayEndReason::Skipped);
         let removed_recent = self.session.queue.restore_previous(prev_pos);
         remap_inserted_indices(&mut self.queue_selected_indices, 0, 1);
         remap_removed_prefix(&mut self.recent_selected_indices, removed_recent);
@@ -575,6 +580,9 @@ impl MusicPlayer {
     }
 
     pub fn set_volume(&mut self, vol: f32) {
+        if !vol.is_finite() {
+            return;
+        }
         self.session.volume = crate::domain::playback::clamp_fraction(vol);
         self.audio.set_volume(self.session.volume);
         self.save_session();
@@ -699,14 +707,58 @@ mod tests {
     }
 
     #[test]
-    fn removing_queue_rows_remaps_the_selection() {
+    fn removing_queue_rows_keeps_the_current_track_and_remaps_the_selection() {
         let mut p = player();
         p.session.queue.tracks = (0..5).map(|i| id_track(&i.to_string())).collect();
-        p.queue_selected_indices = vec![1, 3, 4];
+        p.queue_selected_indices = vec![0, 1, 3, 4];
 
         p.handle_remove_from_queue_batch(&[0, 3]);
 
-        assert_eq!(p.queue_selected_indices, vec![0, 2]);
+        assert_eq!(
+            titles(&p.session.queue.tracks),
+            ["Track 0", "Track 1", "Track 2", "Track 4"]
+        );
+        assert_eq!(p.queue_selected_indices, vec![0, 1, 3]);
+    }
+
+    #[test]
+    fn removing_the_current_track_is_refused() {
+        let mut p = player();
+        p.session.queue.tracks = (0..3).map(|i| id_track(&i.to_string())).collect();
+        p.queue_selected_indices = vec![0, 1];
+
+        p.handle_remove_from_queue_batch(&[0]);
+
+        assert_eq!(
+            titles(&p.session.queue.tracks),
+            ["Track 0", "Track 1", "Track 2"]
+        );
+        assert_eq!(p.queue_selected_indices, vec![0, 1]);
+    }
+
+    #[test]
+    fn previous_track_without_history_keeps_the_current_listen() {
+        let mut p = player();
+        p.config.collect_stats = true;
+        let current = id_track("current");
+        p.session.queue.tracks = vec![current.clone()];
+        p.begin_listen(&current);
+
+        p.previous_track();
+
+        assert!(p.pending_listen.is_some());
+        assert!(p.listen_history.records.is_empty());
+    }
+
+    #[test]
+    fn non_finite_volume_is_ignored() {
+        let mut p = player();
+        p.set_volume(0.4);
+
+        for volume in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            p.set_volume(volume);
+            assert!((p.session.volume - 0.4).abs() < f32::EPSILON);
+        }
     }
 
     #[test]
