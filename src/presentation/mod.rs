@@ -8,6 +8,8 @@ pub(crate) mod home_titles;
 pub(crate) mod i18n;
 pub(crate) mod icons;
 pub(crate) mod model;
+#[cfg(test)]
+pub(crate) mod test_support;
 pub(crate) mod theme;
 pub(crate) mod ui;
 pub(crate) mod update;

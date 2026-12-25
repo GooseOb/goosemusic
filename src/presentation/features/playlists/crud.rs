@@ -5,7 +5,7 @@ use crate::{
     domain::library::Track,
     infrastructure::{data::JsonFileStore, providers},
     presentation::{
-        model::{pane::PaneId, ViewKind},
+        model::{pane::PaneId, Pane, ViewKind},
         update::{ListPos, Message, MusicPlayer, Task, ViewData, PREPEND},
     },
 };
@@ -77,6 +77,37 @@ impl MusicPlayer {
         }
     }
 
+    pub(crate) fn insert_local_playlist_tracks(
+        &mut self,
+        playlist_idx: usize,
+        tracks: &[Track],
+        pos: usize,
+    ) -> usize {
+        let (at, inserted) = self
+            .playlists
+            .insert_tracks_at(playlist_idx, tracks.iter(), pos);
+        if inserted > 0 {
+            self.remap_local_playlist_selections(playlist_idx, |selection| {
+                crate::util::remap_inserted_indices(selection, at, inserted);
+            });
+        }
+        inserted
+    }
+
+    pub(crate) fn remove_local_playlist_tracks(
+        &mut self,
+        playlist_idx: usize,
+        indices: &[usize],
+    ) -> usize {
+        let removed = self.playlists.remove_tracks_at(playlist_idx, indices);
+        if removed > 0 {
+            self.remap_local_playlist_selections(playlist_idx, |selection| {
+                crate::util::remap_removed_indices(selection, indices);
+            });
+        }
+        removed
+    }
+
     pub fn toggle_track_like(&mut self, track: Track) {
         let (format_message, count) = if self.playlists.playlists.is_empty() {
             self.playlists
@@ -87,12 +118,10 @@ impl MusicPlayer {
             .iter()
             .position(|t| t.source == track.source && t.primary_id() == track.primary_id())
         {
-            self.playlists.remove_tracks_at(0, &[pos]);
+            self.remove_local_playlist_tracks(0, &[pos]);
             (self.strings.removed_from, 1)
         } else {
-            let count = self
-                .playlists
-                .insert_tracks_at(0, std::iter::once(&track), PREPEND);
+            let count = self.insert_local_playlist_tracks(0, std::slice::from_ref(&track), PREPEND);
             (self.strings.added_to, count)
         };
         self.notify(format_message(count, &self.playlists.playlists[0].name));
@@ -168,71 +197,80 @@ impl MusicPlayer {
         }
         self.playlists.playlists[index].name = new_name.to_string();
         self.playlists.save();
-        for pane in self.pane_ids() {
-            for entry in &mut self.pane_mut(pane).nav_history {
-                let view = std::sync::Arc::make_mut(entry);
+        self.for_each_view_mut(
+            |kind| matches!(kind, ViewKind::Playlist(entry) if entry.index == index),
+            |view| {
                 if let ViewKind::Playlist(entry) = &mut view.kind {
-                    if entry.index == index {
-                        // The name input reads this snapshot, so Back/Forward
-                        // must not show a stale one either.
-                        entry.name = new_name.to_string();
-                    }
+                    entry.name.clear();
+                    entry.name.push_str(new_name);
                 }
-            }
-        }
+            },
+        );
     }
 
     pub fn handle_delete_playlist(&mut self, index: usize) -> Task<Message> {
-        self.playlists.delete(index);
+        if !self.playlists.delete(index) {
+            return Task::none();
+        }
 
-        // Every pane viewing a playlist must stay valid: the deleted one
-        // moves to an adjacent selection (or a safe view when none remain),
-        // and views below it shift down by one. `push_new_view` focuses its
-        // pane, so restore the previous focus afterwards.
+        let remaining = self.playlists.playlists.len();
         let prev_focus = self.session.focused;
         let mut nav_task = Task::none();
-        for pane in self.pane_ids() {
-            let action = match &self.view_data_in(pane).kind {
-                ViewKind::Playlist(entry) if entry.index == index => {
-                    if self.playlists.playlists.is_empty() {
-                        let provider = self.pane(pane).search_provider;
-                        let scope = self.pane(pane).search_scope;
-                        Some((
-                            true,
-                            0,
-                            ViewData::new_search(String::new(), provider, scope),
-                        ))
-                    } else {
-                        Some((
-                            false,
-                            index.min(self.playlists.playlists.len() - 1),
-                            ViewData::new_playlist(0, String::new()),
-                        ))
-                    }
-                }
-                ViewKind::Playlist(entry) if entry.index > index => Some((
-                    false,
-                    entry.index - 1,
-                    ViewData::new_playlist(0, String::new()),
-                )),
-                _ => None,
-            };
-            let Some((navigate_away, new_idx, blank)) = action else {
-                continue;
-            };
-            if navigate_away {
-                nav_task = nav_task.chain(self.push_new_view(pane, blank));
-            } else {
-                let new_name = self.playlists.playlists[new_idx].name.clone();
-                if let ViewKind::Playlist(entry) = &mut self.view_data_in_mut(pane).kind {
-                    entry.index = new_idx;
-                    entry.name = new_name;
-                }
-                nav_task = nav_task.chain(self.capture_bounds_task());
+        if remaining == 0 {
+            let panes: Vec<PaneId> = self
+                .pane_ids()
+                .into_iter()
+                .filter(|pane| {
+                    matches!(
+                        &self.view_data_in(*pane).kind,
+                        ViewKind::Playlist(entry) if entry.index == index
+                    )
+                })
+                .collect();
+            for pane in panes {
+                let &Pane {
+                    search_scope: scope,
+                    search_provider: provider,
+                    ..
+                } = self.pane(pane);
+                // let provider = self.pane(pane).search_provider;
+                // let scope = self.pane(pane).search_scope;
+                nav_task = nav_task.chain(
+                    self.push_new_view(pane, ViewData::new_search(String::new(), provider, scope)),
+                );
+            }
+            if self.session.panes.contains_key(&prev_focus) {
+                self.session.focused = prev_focus;
             }
         }
-        if self.session.panes.contains_key(&prev_focus) {
-            self.session.focused = prev_focus;
+
+        let target = if remaining > 0 {
+            let new_idx = index.min(remaining - 1);
+            Some((new_idx, self.playlists.playlists[new_idx].name.clone()))
+        } else {
+            None
+        };
+        let mut saw_playlist = false;
+        self.for_each_view_mut(
+            |kind| matches!(kind, ViewKind::Playlist(_)),
+            |view| {
+                saw_playlist = true;
+                let ViewKind::Playlist(entry) = &mut view.kind else {
+                    return;
+                };
+                if entry.index > index {
+                    entry.index -= 1;
+                } else if entry.index == index {
+                    view.selection.clear();
+                    if let Some((new_idx, new_name)) = &target {
+                        entry.index = *new_idx;
+                        entry.name.clone_from(new_name);
+                    }
+                }
+            },
+        );
+        if remaining > 0 && saw_playlist {
+            nav_task = nav_task.chain(self.capture_bounds_task());
         }
 
         self.dialog = None;
@@ -279,9 +317,7 @@ impl MusicPlayer {
             return;
         };
 
-        let count = self
-            .playlists
-            .insert_tracks_at(idx, new_tracks.iter(), PREPEND);
+        let count = self.insert_local_playlist_tracks(idx, &new_tracks, PREPEND);
         self.notify((self.strings.added)(count));
     }
 
@@ -291,9 +327,7 @@ impl MusicPlayer {
         }
 
         let tracks = self.get_tracks_at(indices, pane);
-        let count = self
-            .playlists
-            .insert_tracks_at(playlist_idx, tracks.iter(), PREPEND);
+        let count = self.insert_local_playlist_tracks(playlist_idx, &tracks, PREPEND);
         self.dialog = None;
         let name = &self.playlists.playlists[playlist_idx].name;
         self.notify((self.strings.added_to)(count, name));
@@ -302,9 +336,8 @@ impl MusicPlayer {
     pub fn handle_remove_from_playlist_batch(&mut self, pane: PaneId, indices: &[usize]) {
         match &self.view_data_in(pane).kind {
             ViewKind::Playlist(p) => {
-                let removed = self.playlists.remove_tracks_at(p.index, indices);
+                let removed = self.remove_local_playlist_tracks(p.index, indices);
                 self.notify((self.strings.removed_n)(removed));
-                self.clear_selection_if_touched_in(pane, indices);
             }
             // A server playlist is written on the server, and its rows leave
             // every open page right away; a failed write puts them back.
@@ -324,7 +357,6 @@ impl MusicPlayer {
         }
         let count = self.trashbin.add_tracks(tracks.iter());
         self.notify((self.strings.added_to)(count, self.strings.trashbin));
-        self.clear_selection_if_touched_in(pane, indices);
     }
 
     /// Un-trash the target tracks by identity, so it works from any view
@@ -335,8 +367,18 @@ impl MusicPlayer {
             .filter_map(|&i| self.get_track_at(ListPos::new(i, pane)))
             .map(|t| t.cache_key())
             .collect();
-        let removed = self.trashbin.remove_keys(&keys);
-        self.notify((self.strings.removed_from)(removed, self.strings.trashbin));
-        self.clear_selection_if_touched_in(pane, indices);
+        let removed_indices = self.trashbin.remove_keys(&keys);
+        if !removed_indices.is_empty() {
+            self.for_each_view_mut(
+                |kind| matches!(kind, ViewKind::Trashbin),
+                |view| {
+                    crate::util::remap_removed_indices(&mut view.selection, &removed_indices);
+                },
+            );
+        }
+        self.notify((self.strings.removed_from)(
+            removed_indices.len(),
+            self.strings.trashbin,
+        ));
     }
 }

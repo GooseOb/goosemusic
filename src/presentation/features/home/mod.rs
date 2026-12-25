@@ -17,10 +17,9 @@ use crate::{
         data::{home_cache, JsonFileStore},
         providers,
         providers::ProviderError,
-        support::load_state::LoadState,
     },
     presentation::{
-        model::{home::HomeTrackSource, pane::PaneId, ViewData, ViewKind},
+        model::{home::HomeTrackSource, pane::PaneId, ViewKind},
         update::{BackendResult, Message, MusicPlayer, Task},
     },
 };
@@ -77,31 +76,34 @@ impl MusicPlayer {
             return false;
         }
 
-        let ViewData {
-            kind,
-            content,
-            thumbnails_seeded,
-            ..
-        } = self.view_data_in_mut(pane);
-        let ViewKind::Home(home) = kind else {
-            return false;
-        };
         let mut sections = Vec::new();
+        let mut quick_picks = None;
         for (key, title, data) in cached {
             if key.kind == HomeSectionKind::QuickPicks {
                 if let HomeSectionData::Tracks(tracks) = &*data {
                     if !tracks.is_empty() {
-                        *content = LoadState::Ready(tracks.clone());
-                        home.quick_picks_provider = Some(key.provider);
+                        quick_picks = Some((key.provider, tracks.clone()));
                     }
                 }
                 continue;
             }
             sections.push(HomeSection::new(key, title, data));
         }
-        home.sections = sections;
-        providers::sort_sections(&mut home.sections, providers);
-        *thumbnails_seeded = false;
+        let view = self.view_data_in_mut(pane);
+        {
+            let ViewKind::Home(home) = &mut view.kind else {
+                return false;
+            };
+            home.sections = sections;
+            providers::sort_sections(&mut home.sections, providers);
+            if let Some((provider, _)) = &quick_picks {
+                home.quick_picks_provider = Some(*provider);
+            }
+        }
+        view.thumbnails_seeded = false;
+        if let Some((_, tracks)) = quick_picks {
+            view.replace_tracks_keeping_selection(tracks);
+        }
         true
     }
 
@@ -156,6 +158,7 @@ impl MusicPlayer {
         let now = home_cache::now_secs();
         let providers = providers::home_providers(self.config.default_provider);
         let mut cached_rows: Vec<HomeSection> = Vec::new();
+        let mut quick_picks: Option<Vec<Track>> = None;
         {
             let Some(entry) = self
                 .session
@@ -169,13 +172,7 @@ impl MusicPlayer {
                 return Task::none();
             }
             let view = std::sync::Arc::make_mut(entry);
-            let ViewData {
-                kind,
-                content,
-                thumbnails_seeded,
-                ..
-            } = view;
-            let ViewKind::Home(home) = kind else {
+            let ViewKind::Home(home) = &mut view.kind else {
                 return Task::none();
             };
             match result {
@@ -190,8 +187,7 @@ impl MusicPlayer {
                             // page; keep whatever is already there instead.
                             if let HomeSectionData::Tracks(tracks) = &*section.data {
                                 if !tracks.is_empty() {
-                                    *content = LoadState::Ready(tracks.clone());
-                                    home.quick_picks_provider = Some(provider);
+                                    quick_picks = Some(tracks.clone());
                                 }
                             }
                         } else {
@@ -202,9 +198,6 @@ impl MusicPlayer {
                         cached_rows.push(cached);
                     }
                     home.replace_provider(provider, rows);
-                    if !cached_rows.is_empty() {
-                        *thumbnails_seeded = false;
-                    }
                 }
                 Err(error) => {
                     tracing::debug!("Home rows for {provider:?} failed: {error:#}");
@@ -212,6 +205,13 @@ impl MusicPlayer {
             }
             home.pending = home.pending.saturating_sub(1);
             providers::sort_sections(&mut home.sections, &providers);
+            if let Some(tracks) = quick_picks {
+                home.quick_picks_provider = Some(provider);
+                view.replace_tracks_keeping_selection(tracks);
+            }
+            if !cached_rows.is_empty() {
+                view.thumbnails_seeded = false;
+            }
         }
 
         if !cached_rows.is_empty() {
@@ -251,5 +251,41 @@ impl MusicPlayer {
         }
         self.set_queue(tracks.split_off(index));
         self.record_now_playing_origin();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        domain::catalog::HomeSectionKind,
+        infrastructure::data::config,
+        presentation::{model::ViewData, test_support::track},
+    };
+
+    #[test]
+    fn quick_picks_refresh_keeps_selection_on_surviving_tracks() {
+        let mut p = MusicPlayer::new_with(config::Config::default());
+        let mut view = ViewData::new_home();
+        view.request_id = 42;
+        view.set_tracks(vec![track("a"), track("b"), track("c")]);
+        view.selection = vec![0, 2];
+        p.reset_test_pane(vec![view]);
+
+        let section = HomeSection::new(
+            HomeSectionKey::new(ProviderId::YouTube, HomeSectionKind::QuickPicks),
+            String::new(),
+            HomeSectionData::Tracks(vec![track("c"), track("a"), track("d")]),
+        );
+        let _ = p.handle_home_loaded(42, ProviderId::YouTube, Ok(vec![section]));
+
+        let titles: Vec<&str> = p
+            .view_data()
+            .tracks()
+            .iter()
+            .map(|t| t.title.as_str())
+            .collect();
+        assert_eq!(titles, ["Track c", "Track a", "Track d"]);
+        assert_eq!(p.view_data().selection, [0, 1]);
     }
 }

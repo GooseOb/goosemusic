@@ -188,11 +188,7 @@ impl MusicPlayer {
             };
             let at = index.unwrap_or(list.len()).min(list.len());
             list.splice(at..at, tracks.iter().cloned());
-            for selected in &mut view.selection {
-                if *selected >= at {
-                    *selected += tracks.len();
-                }
-            }
+            crate::util::remap_inserted_indices(&mut view.selection, at, tracks.len());
             rows.push((
                 pane,
                 tracks

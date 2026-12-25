@@ -158,27 +158,31 @@ fn remove_at_unsorted_and_dedup() {
 #[test]
 fn shuffle_permutes_and_is_seed_stable() {
     let mut items: Vec<usize> = (0..32).collect();
-    shuffle(&mut items, 42);
+    let moved = shuffle(&mut items, 42);
     let mut sorted = items.clone();
     sorted.sort_unstable();
     assert_eq!(sorted, (0..32).collect::<Vec<_>>());
     assert_ne!(items, (0..32).collect::<Vec<_>>());
+    for (old, new) in moved.into_iter().enumerate() {
+        assert_eq!(items[new], old);
+    }
 
     let mut same: Vec<usize> = (0..32).collect();
-    shuffle(&mut same, 42);
+    let same_moved = shuffle(&mut same, 42);
     assert_eq!(items, same);
+    assert_eq!(same_moved.len(), 32);
 
     let mut other: Vec<usize> = (0..32).collect();
-    shuffle(&mut other, 43);
+    let _ = shuffle(&mut other, 43);
     assert_ne!(items, other);
 }
 
 #[test]
 fn shuffle_leaves_tiny_lists_alone() {
     let mut empty: [u8; 0] = [];
-    shuffle(&mut empty, 7);
+    assert_eq!(shuffle(&mut empty, 7), Vec::<usize>::new());
     let mut one = [9u8];
-    shuffle(&mut one, 7);
+    assert_eq!(shuffle(&mut one, 7), [0]);
     assert_eq!(one, [9]);
 }
 
@@ -195,6 +199,60 @@ fn remap_removed_indices_drops_and_shifts() {
     let mut selection = vec![0, 4];
     remap_removed_indices(&mut selection, &[]);
     assert_eq!(selection, [0, 4]);
+
+    let mut selection = vec![1, 4];
+    remap_removed_indices(&mut selection, &[3, 0, 3]);
+    assert_eq!(selection, [0, 2]);
+}
+
+#[test]
+fn remap_removed_prefix_drops_leading_rows_without_a_removal_list() {
+    let mut selection = vec![0, 1, 3, 5];
+    remap_removed_prefix(&mut selection, 2);
+    assert_eq!(selection, [1, 3]);
+
+    remap_removed_prefix(&mut selection, 0);
+    assert_eq!(selection, [1, 3]);
+
+    remap_removed_prefix(&mut selection, 9);
+    assert!(selection.is_empty());
+}
+
+#[test]
+fn remap_inserted_indices_shifts_only_rows_at_or_after_the_insertion() {
+    let mut selection = vec![0, 1, 3];
+    remap_inserted_indices(&mut selection, 1, 2);
+    assert_eq!(selection, [0, 3, 5]);
+
+    let mut selection = vec![0, 1];
+    remap_inserted_indices(&mut selection, 2, 2);
+    assert_eq!(selection, [0, 1]);
+
+    remap_inserted_indices(&mut selection, 0, 0);
+    assert_eq!(selection, [0, 1]);
+}
+
+#[test]
+fn remap_permuted_indices_follows_the_permutation_in_sorted_order() {
+    let permutation = [2, 0, 1];
+    let mut selection = vec![0, 2, 9];
+    remap_permuted_indices(&mut selection, &permutation);
+    assert_eq!(selection, [1, 2]);
+}
+
+#[test]
+fn remap_indices_by_key_follows_rows_that_survive_and_drops_the_rest() {
+    let old = ["a", "b", "c"];
+    let new = ["c", "a"];
+    let mut selection = vec![0, 1, 2];
+    remap_indices_by_key(&mut selection, &old, &new);
+    assert_eq!(selection, [0, 1]);
+
+    let old = ["a", "b", "a", "c"];
+    let new = ["c", "a", "b", "a"];
+    let mut selection = vec![0, 2, 3];
+    remap_indices_by_key(&mut selection, &old, &new);
+    assert_eq!(selection, [0, 1, 3]);
 }
 
 #[test]
@@ -292,6 +350,13 @@ fn move_all_selected_to_front() {
     let new_sel = reorder_tracks(&mut tracks, 4, &[0, 1, 2, 3, 4], selection);
     assert_eq!(tracks_ids(&tracks), ["id0", "id1", "id2", "id3", "id4"]);
     assert_eq!(new_sel, [0, 1, 2, 3, 4]);
+}
+
+#[test]
+fn remap_reordered_indices_matches_reorder_tracks() {
+    let mut selection = vec![1, 2, 4];
+    remap_reordered_indices(&mut selection, &[1, 2], 2, 2);
+    assert_eq!(selection, [2, 3, 4]);
 }
 
 fn tracks_ids(tracks: &[Item]) -> Vec<&str> {

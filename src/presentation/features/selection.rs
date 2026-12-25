@@ -10,7 +10,7 @@ use crate::{
             dialog::Dialog,
             interaction::{ListPos, ListSearch, ListSearchTarget},
             pane::{is_main_pane, PaneId, MANUAL_SEARCH_PANE_ID},
-            EditManualSearch, ViewKind,
+            EditManualSearch, ViewData, ViewKind,
         },
         update::{MusicPlayer, QUEUE_PANE_ID, RECENT_PANE_ID},
     },
@@ -127,15 +127,40 @@ impl MusicPlayer {
                 .any(|p| !self.selection_in(*p).is_empty())
     }
 
-    /// Clear the selection of the list addressed by `pane` if any of `indices`
-    /// was selected — used after a batch mutation (remove/delete) that leaves
-    /// stale selection entries. Selections in the other lists are left
-    /// untouched.
-    pub fn clear_selection_if_touched_in(&mut self, pane: PaneId, indices: &[usize]) {
-        let sel = self.selection_in(pane);
-        if indices.iter().any(|&i| sel.binary_search(&i).is_ok()) {
-            self.clear_selection_in(pane);
+    /// Visit every view snapshot that matches `matches_kind`: every pane's
+    /// navigation history plus the now-playing origin snapshot.
+    pub(crate) fn for_each_view_mut(
+        &mut self,
+        mut matches_kind: impl FnMut(&ViewKind) -> bool,
+        mut visit: impl FnMut(&mut ViewData),
+    ) {
+        for pane in self.session.panes.values_mut() {
+            for entry in &mut pane.nav_history {
+                if matches_kind(&entry.kind) {
+                    let view = std::sync::Arc::make_mut(entry);
+                    visit(view);
+                }
+            }
         }
+        if let Some(entry) = self.session.now_playing_from.as_mut() {
+            if matches_kind(&entry.kind) {
+                let view = std::sync::Arc::make_mut(entry);
+                visit(view);
+            }
+        }
+    }
+
+    /// Remap the selection of every open and historical view of a local
+    /// playlist.
+    pub(crate) fn remap_local_playlist_selections(
+        &mut self,
+        playlist_idx: usize,
+        mut remap: impl FnMut(&mut Vec<usize>),
+    ) {
+        self.for_each_view_mut(
+            |kind| matches!(kind, ViewKind::Playlist(entry) if entry.index == playlist_idx),
+            |view| remap(&mut view.selection),
+        );
     }
 
     pub(crate) fn handle_select_all(&mut self) {
@@ -246,10 +271,7 @@ impl MusicPlayer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        domain::library::Track, infrastructure::data::config,
-        presentation::model::view_data::ViewData,
-    };
+    use crate::{infrastructure::data::config, presentation::test_support::track};
 
     fn player() -> MusicPlayer {
         // Same headless construction as the navigation tests: media controls no-op
@@ -262,20 +284,6 @@ mod tests {
             crate::domain::catalog::SearchScope::Songs,
         )]);
         p
-    }
-
-    fn track(id: &str) -> Track {
-        Track::from_provider(
-            crate::domain::catalog::ProviderId::YouTube,
-            id.into(),
-            format!("https://example.com/{id}"),
-            format!("Track {id}"),
-            "Artist",
-            10,
-            String::new(),
-            None,
-            None,
-        )
     }
 
     #[test]

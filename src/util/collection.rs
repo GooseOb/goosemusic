@@ -32,14 +32,22 @@ pub fn remove_at<T>(list: &mut Vec<T>, indices: &[usize]) -> usize {
 }
 
 /// Shuffle `items` in place (Fisher–Yates) with a deterministic generator
-/// seeded by `seed`. The queue's shuffle button uses it so playback order
-/// needs no `rand` dependency; tests pass a fixed seed.
-pub fn shuffle<T>(items: &mut [T], seed: u64) {
+/// seeded by `seed`, returning the old-index to new-index permutation. The
+/// queue's shuffle button uses it so playback order needs no `rand`
+/// dependency; tests pass a fixed seed.
+pub fn shuffle<T>(items: &mut [T], seed: u64) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..items.len()).collect();
     let mut rng = SplitMix64(seed);
     for i in (1..items.len()).rev() {
         let j = (rng.next() % (i as u64 + 1)) as usize;
         items.swap(i, j);
+        order.swap(i, j);
     }
+    let mut permutation = vec![0; items.len()];
+    for (new_index, &old_index) in order.iter().enumerate() {
+        permutation[old_index] = new_index;
+    }
+    permutation
 }
 
 /// `SplitMix64`: a tiny well-distributed generator, enough for shuffle order.
@@ -107,10 +115,21 @@ pub fn reorder_tracks<T: Clone>(
     indices: &[usize],
     selection: Vec<usize>,
 ) -> Vec<usize> {
-    let (adjusted_drop, new_count) = move_items(tracks, drop_idx, indices);
-
+    let (adjusted_drop, moved) = move_items(tracks, drop_idx, indices);
     let mut remapped = selection;
-    for sel_idx in &mut remapped {
+    remap_reordered_indices(&mut remapped, indices, adjusted_drop, moved);
+    remapped
+}
+
+/// Remap a selection after [`move_items`] moved the rows at `indices` to
+/// `adjusted_drop`, keeping both moved and shifted rows selected.
+pub fn remap_reordered_indices(
+    selection: &mut [usize],
+    indices: &[usize],
+    adjusted_drop: usize,
+    moved: usize,
+) {
+    for sel_idx in selection.iter_mut() {
         let prev = *sel_idx;
         *sel_idx = if let Some(pos) = indices.iter().position(|&i| i == prev) {
             adjusted_drop + pos
@@ -118,25 +137,111 @@ pub fn reorder_tracks<T: Clone>(
             let removed_before_sel = indices.iter().filter(|&&i| i < prev).count();
             let after_removal = prev - removed_before_sel;
             let insert_shift = if after_removal >= adjusted_drop {
-                new_count
+                moved
             } else {
                 0
             };
             after_removal + insert_shift
         };
     }
-    remapped.sort_unstable();
-    remapped
+    selection.sort_unstable();
 }
 
 /// Drop the removed `indices` from a sorted `selection` and shift the rest
 /// down, so a selection survives a batch removal from a list the caller edits
-/// in place (server playlists, which are not store-backed).
+/// in place (queue, recently played, playlists).
 pub fn remap_removed_indices(selection: &mut Vec<usize>, indices: &[usize]) {
-    selection.retain(|index| indices.binary_search(index).is_err());
-    for index in selection.iter_mut() {
-        *index -= indices.iter().filter(|&&removed| removed < *index).count();
+    if indices.is_empty() || selection.is_empty() {
+        return;
     }
+    if indices.windows(2).all(|pair| pair[0] < pair[1]) {
+        remap_removed_sorted(selection, indices);
+    } else {
+        let mut removed = indices.to_vec();
+        removed.sort_unstable();
+        removed.dedup();
+        remap_removed_sorted(selection, &removed);
+    }
+}
+
+fn remap_removed_sorted(selection: &mut Vec<usize>, removed: &[usize]) {
+    selection.retain(|index| removed.binary_search(index).is_err());
+    for index in selection.iter_mut() {
+        *index -= removed.partition_point(|&gone| gone < *index);
+    }
+}
+
+/// Drop a removed leading prefix of `removed` rows from a sorted `selection`
+/// and shift the surviving indices down without allocating a removal list.
+pub fn remap_removed_prefix(selection: &mut Vec<usize>, removed: usize) {
+    if removed == 0 || selection.is_empty() {
+        return;
+    }
+    selection.retain(|&index| index >= removed);
+    for index in selection.iter_mut() {
+        *index -= removed;
+    }
+}
+
+/// Shift selected indices at or after `at` forward by `count` after inserting
+/// `count` rows there, so the selection keeps pointing at the same rows.
+pub fn remap_inserted_indices(selection: &mut [usize], at: usize, count: usize) {
+    if count == 0 {
+        return;
+    }
+    for index in selection.iter_mut() {
+        if *index >= at {
+            *index += count;
+        }
+    }
+}
+
+/// Follow a whole-list permutation (old index to new index), keeping the
+/// selected rows and restoring sorted order.
+pub fn remap_permuted_indices(selection: &mut Vec<usize>, permutation: &[usize]) {
+    if selection.is_empty() {
+        return;
+    }
+    selection.retain(|&index| index < permutation.len());
+    for index in selection.iter_mut() {
+        *index = permutation[*index];
+    }
+    selection.sort_unstable();
+    selection.dedup();
+}
+
+/// Reconcile a selection with a replaced list by matching row keys, keeping
+/// the new positions of rows that survived and dropping rows that did not.
+pub fn remap_indices_by_key<K>(selection: &mut Vec<usize>, old_keys: &[K], new_keys: &[K])
+where
+    K: Eq + std::hash::Hash,
+{
+    if selection.is_empty() {
+        return;
+    }
+    let mut occurrences = std::collections::HashMap::with_capacity(old_keys.len());
+    let mut old_occurrence = Vec::with_capacity(old_keys.len());
+    for key in old_keys {
+        let next = occurrences.entry(key).or_insert(0);
+        old_occurrence.push(*next);
+        *next += 1;
+    }
+    let mut positions: std::collections::HashMap<&K, Vec<usize>> =
+        std::collections::HashMap::with_capacity(new_keys.len());
+    for (index, key) in new_keys.iter().enumerate() {
+        positions.entry(key).or_default().push(index);
+    }
+    let mut remapped: Vec<usize> = selection
+        .iter()
+        .filter_map(|&index| {
+            let key = old_keys.get(index)?;
+            let occurrence = old_occurrence.get(index)?;
+            positions.get(key)?.get(*occurrence).copied()
+        })
+        .collect();
+    remapped.sort_unstable();
+    remapped.dedup();
+    *selection = remapped;
 }
 
 /// The exact inverse of [`remap_removed_indices`]: shift a selection back down

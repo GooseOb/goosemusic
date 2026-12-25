@@ -8,8 +8,9 @@ mod text;
 mod tests;
 
 pub use collection::{
-    move_items, remap_reinserted_indices, remap_removed_indices, remove_at, reorder_tracks,
-    shuffle, sorted_targets,
+    move_items, remap_indices_by_key, remap_inserted_indices, remap_permuted_indices,
+    remap_reinserted_indices, remap_removed_indices, remap_removed_prefix, remap_reordered_indices,
+    remove_at, reorder_tracks, shuffle, sorted_targets,
 };
 pub use fuzzy::FuzzyQuery;
 pub use text::{

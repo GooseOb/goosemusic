@@ -672,7 +672,7 @@ mod tests {
 
         let t1 = make_track("1", "url1");
         q.record_played(&t1, 50);
-        q.restore_previous(0);
+        assert_eq!(q.restore_previous(0), 1);
         assert_eq!(
             q.current().map(|t| t.provider_id(ProviderId::YouTube)),
             Some(Some("1"))
@@ -699,12 +699,20 @@ mod tests {
         q.tracks = (0..12)
             .map(|i| make_track(&i.to_string(), &format!("url{i}")))
             .collect();
-        q.shuffle_upcoming(7);
+        let permutation = q.shuffle_upcoming(7);
 
         assert_eq!(
             q.current().and_then(|t| t.provider_id(ProviderId::YouTube)),
             Some("0")
         );
+        assert_eq!(permutation.len(), 12);
+        assert_eq!(permutation[0], 0);
+        for (old, &new) in permutation.iter().enumerate() {
+            assert_eq!(
+                q.tracks[new].provider_id(ProviderId::YouTube),
+                Some(old.to_string().as_str())
+            );
+        }
         let mut ids: Vec<&str> = q
             .tracks
             .iter()
@@ -734,7 +742,7 @@ mod tests {
         }
         // Most-recent-first: [3, 2, 1]. Restoring index 1 drops "3" and
         // brings back "2", leaving "1" in history.
-        q.restore_previous(1);
+        assert_eq!(q.restore_previous(1), 2);
         assert_eq!(
             q.current().map(|t| t.provider_id(ProviderId::YouTube)),
             Some(Some("2"))
@@ -745,6 +753,39 @@ mod tests {
             .map(|t| t.provider_id(ProviderId::YouTube).unwrap_or(""))
             .collect();
         assert_eq!(recent, vec!["1"]);
+    }
+
+    #[test]
+    fn queue_mutations_report_selection_changes() {
+        let mut q = PlayQueue::new();
+        let t1 = make_track("1", "url1");
+        let t2 = make_track("2", "url2");
+        let t3 = make_track("3", "url3");
+
+        q.record_played(&t1, 2);
+        q.record_played(&t2, 2);
+        let change = q.record_played(&t1, 2);
+        assert_eq!(change.remap_index(0), Some(1));
+        assert_eq!(change.remap_index(1), Some(0));
+        assert_eq!(change.remap_index(2), None);
+
+        let change = q.record_played(&t3, 2);
+        assert_eq!(change.remap_index(0), Some(1));
+        assert_eq!(change.remap_index(1), None);
+
+        q.tracks = vec![t1.clone()];
+        assert!(q.set_queue(vec![t2.clone()], 2).is_some());
+        assert!(q.set_queue(vec![t2.clone()], 2).is_none());
+        assert!(q.set_queue(Vec::new(), 2).is_none());
+
+        q.tracks = vec![t1.clone(), t2.clone()];
+        let change = q.advance_after_play(2).expect("current recorded");
+        assert_eq!(change.remap_index(0), Some(0));
+        assert_eq!(change.remap_index(1), Some(1));
+        assert_eq!(
+            q.current().map(|t| t.provider_id(ProviderId::YouTube)),
+            Some(Some("2"))
+        );
     }
 
     #[test]

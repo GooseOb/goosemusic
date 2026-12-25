@@ -80,10 +80,16 @@ Selection and list access (`presentation/features/selection.rs`) are keyed by pa
 `get_track_at`, `track_count_in`, plus per-list selection vectors for the queue
 and recently-played. Virtual ids hit those stores, `MANUAL_SEARCH_PANE_ID` the
 popup's results. `selection_mut_in` returns `Option` because a virtual list can
-vanish under a stale row message. When the current track changes, the queue
-selection is remapped to keep pointing at the same rows: advancing drops the
-now-playing selection and shifts the rest down (`remap_removed_indices`), going
-back inserts at index 0 and shifts the rest up (`remap_reinserted_indices`).
+vanish under a stale row message. Selection is remapped, never left stale, whenever a track list changes: insertion,
+removal and reorder shift or follow the selected rows through the helpers in
+`util/collection.rs`, while full-list replacements that keep the same underlying
+rows (Downloads sync, Home quick picks) reconcile selected tracks by identity
+with `remap_indices_by_key`. Store-backed mutations fan the remap out
+to every open and historical view of that playlist or trashbin, and sidebar
+playlist reorder/creation keeps `Playlist` views pointing at the same stored
+playlist. Only full resets into unrelated data (new search/browse/radio results,
+artist popular replacement) clear selection. Queue and recently-played keep
+their own selection vectors remapped the same way.
 
 ## In-list search
 

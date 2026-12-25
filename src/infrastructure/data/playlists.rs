@@ -83,22 +83,29 @@ impl PlaylistStore {
         pos
     }
 
-    pub fn delete(&mut self, index: usize) {
-        if index < self.playlists.len() {
-            self.playlists.remove(index);
-            self.save();
+    pub fn delete(&mut self, index: usize) -> bool {
+        if index >= self.playlists.len() {
+            return false;
         }
+        self.playlists.remove(index);
+        self.save();
+        true
     }
 
     /// Insert multiple tracks at once, writing to disk only once.
-    /// `pos` is clamped per-track to the growing list length.
-    /// Returns the number of tracks actually inserted.
-    pub fn insert_tracks_at<'a, I>(&mut self, playlist_idx: usize, tracks: I, pos: usize) -> usize
+    /// `pos` is clamped to the current list length.
+    /// Returns the insertion point and number of tracks actually inserted.
+    pub fn insert_tracks_at<'a, I>(
+        &mut self,
+        playlist_idx: usize,
+        tracks: I,
+        pos: usize,
+    ) -> (usize, usize)
     where
         I: IntoIterator<Item = &'a Track>,
     {
         let Some(pl) = self.playlists.get_mut(playlist_idx) else {
-            return 0;
+            return (0, 0);
         };
         let mut seen: HashSet<String> = pl
             .tracks
@@ -122,7 +129,7 @@ impl PlaylistStore {
             pl.tracks.splice(insert_pos..insert_pos, batch);
             self.save();
         }
-        inserted_count
+        (insert_pos, inserted_count)
     }
 
     /// Remove tracks at the given indices (in any order), writing to disk
@@ -181,8 +188,9 @@ mod tests {
     #[test]
     fn remove_nonexistent_playlist() {
         let mut store = make_store(&["a"]);
-        store.delete(99);
-        assert_eq!(store.playlists.len(), 1);
+        assert!(!store.delete(99));
+        assert!(store.delete(0));
+        assert!(store.playlists.is_empty());
     }
 
     #[test]
@@ -203,7 +211,9 @@ mod tests {
         ] {
             let mut store = make_store(&["a", "b", "c"]);
             let new_track = mk(inserted);
-            store.insert_tracks_at(0, std::iter::once(&new_track), position);
+            let (at, count) = store.insert_tracks_at(0, std::iter::once(&new_track), position);
+            assert_eq!(at, position.min(3));
+            assert_eq!(count, usize::from(inserted == "new"));
             let ids: Vec<_> = store.playlists[0]
                 .tracks
                 .iter()

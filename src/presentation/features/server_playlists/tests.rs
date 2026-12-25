@@ -23,17 +23,7 @@ fn provider() -> crate::domain::catalog::ProviderId {
 }
 
 fn track(id: &str) -> Track {
-    Track::from_provider(
-        provider(),
-        id.into(),
-        format!("https://example.com/{id}"),
-        format!("Track {id}"),
-        "Artist",
-        10,
-        String::new(),
-        None,
-        None,
-    )
+    crate::presentation::test_support::track_from(provider(), id)
 }
 
 fn target() -> ServerPlaylistId {
@@ -328,9 +318,9 @@ fn a_failed_reorder_restores_the_old_order() {
     let pane = p.session.focused;
     p.view_data_mut().selection = vec![0];
 
-    let positions = p.handle_reorder_tracks_selected(pane, 3, &[0]);
+    p.handle_reorder_tracks_selected(pane, 3, &[0]);
     assert_eq!(titles(&p), ["Track b", "Track c", "Track a"]);
-    assert_eq!(positions, [2]);
+    assert_eq!(p.view_data().selection, [2]);
 
     fail(&mut p);
 

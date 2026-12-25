@@ -1,10 +1,13 @@
 use crate::{
     domain::{catalog::ProviderId, library::Track},
     infrastructure::data::config,
-    presentation::model::{
-        interaction::{HoverTarget, ListPos},
-        pane::{QUEUE_PANE_ID, RECENT_PANE_ID},
-        Message, MusicPlayer, ViewData, ViewKind,
+    presentation::{
+        model::{
+            interaction::{HoverTarget, ListPos},
+            pane::{QUEUE_PANE_ID, RECENT_PANE_ID},
+            Message, MusicPlayer, ViewData, ViewKind,
+        },
+        test_support::{track, track_from},
     },
 };
 
@@ -17,24 +20,6 @@ fn player_with_playlists(names: &[&str]) -> MusicPlayer {
     }
     p.reset_test_pane(vec![ViewData::new_playlist(0, String::new())]);
     p
-}
-
-fn track_from(provider: ProviderId, id: &str) -> Track {
-    Track::from_provider(
-        provider,
-        id.into(),
-        format!("https://example.com/{id}"),
-        format!("Track {id}"),
-        "Artist",
-        10,
-        String::new(),
-        None,
-        None,
-    )
-}
-
-fn track(id: &str) -> Track {
-    track_from(ProviderId::YouTube, id)
 }
 
 fn hover(p: &mut MusicPlayer, pos: ListPos) {
@@ -59,10 +44,17 @@ fn renaming_a_playlist_renames_every_view_of_it() {
     ];
     p.pane_mut(pane).nav_history_pos = 1;
 
+    p.session.now_playing_from = Some(std::sync::Arc::new(ViewData::new_playlist(0, "A".into())));
+
     let _ = p.update(Message::RenamePlaylist(0, "  Renamed ".into()));
 
     assert_eq!(p.playlists.playlists[0].name, "Renamed");
-    for view in &p.pane(pane).nav_history {
+    for view in p
+        .pane(pane)
+        .nav_history
+        .iter()
+        .chain(p.session.now_playing_from.iter())
+    {
         assert_eq!(
             view.kind,
             ViewKind::Playlist(crate::presentation::model::view_data::PlaylistEntry {
@@ -140,17 +132,7 @@ fn palette_confirm_plays_only_with_shift_held() {
     p.session.queue.tracks.clear();
     // MusicBrainz is search-only: confirming play still fills the queue
     // but never spawns a streamer, keeping the test hermetic.
-    p.playlists.playlists[0].tracks = vec![Track::from_provider(
-        ProviderId::MusicBrainz,
-        "x".into(),
-        "https://example.com/x".into(),
-        "Track x".to_string(),
-        "Artist",
-        10,
-        String::new(),
-        None,
-        None,
-    )];
+    p.playlists.playlists[0].tracks = vec![track_from(ProviderId::MusicBrainz, "x")];
 
     let select_playlist_row = |p: &mut MusicPlayer| {
         let pos = p
@@ -218,14 +200,75 @@ fn deleting_selected_playlist_keeps_view_valid() {
 fn deleting_last_playlist_navigates_away() {
     let mut p = player_with_playlists(&["A"]);
     let pane = p.session.focused;
-    p.pane_mut(pane).nav_history = vec![std::sync::Arc::new(ViewData::new_playlist(0, "A".into()))];
+    let mut old = ViewData::new_playlist(0, "A".into());
+    old.selection = vec![0];
+    p.pane_mut(pane).nav_history = vec![std::sync::Arc::new(old)];
     p.pane_mut(pane).nav_history_pos = 0;
+    let mut origin = ViewData::new_playlist(0, "A".into());
+    origin.selection = vec![0];
+    p.session.now_playing_from = Some(std::sync::Arc::new(origin));
 
     // Deleting the only playlist (while viewing it) must leave the
     // Playlist view rather than leaving it with no selection.
     let _ = p.handle_delete_playlist(0);
     assert!(p.playlists.playlists.is_empty());
     assert!(!matches!(p.view_data().kind, ViewKind::Playlist(_)));
+    let stale = p
+        .pane(pane)
+        .nav_history
+        .iter()
+        .find(|view| matches!(view.kind, ViewKind::Playlist(_)))
+        .expect("deleted history entry remains");
+    assert!(stale.selection.is_empty());
+    assert!(p
+        .session
+        .now_playing_from
+        .as_ref()
+        .is_some_and(|view| view.selection.is_empty()));
+}
+
+#[test]
+fn deleting_playlist_retargets_every_open_and_historical_view() {
+    let mut p = player_with_playlists(&["A", "B", "C", "D"]);
+    let pane = p.session.focused;
+    let mut deleted = ViewData::new_playlist(1, "B".into());
+    deleted.selection = vec![0];
+    let mut shifted = ViewData::new_playlist(2, "C".into());
+    shifted.selection = vec![1];
+    let mut active = ViewData::new_playlist(1, "B".into());
+    active.selection = vec![2];
+    p.pane_mut(pane).nav_history = vec![
+        std::sync::Arc::new(deleted),
+        std::sync::Arc::new(shifted),
+        std::sync::Arc::new(active),
+    ];
+    p.pane_mut(pane).nav_history_pos = 2;
+    let mut origin = ViewData::new_playlist(1, "B".into());
+    origin.selection = vec![1];
+    p.session.now_playing_from = Some(std::sync::Arc::new(origin));
+
+    let _ = p.handle_delete_playlist(1);
+
+    let expected_retarget =
+        ViewKind::Playlist(crate::presentation::model::view_data::PlaylistEntry {
+            index: 1,
+            name: "C".into(),
+        });
+    assert_eq!(p.view_data_in(pane).kind, expected_retarget);
+    assert!(p.view_data_in(pane).selection.is_empty());
+    assert_eq!(p.pane(pane).nav_history[0].kind, expected_retarget);
+    assert!(p.pane(pane).nav_history[0].selection.is_empty());
+    assert_eq!(
+        p.pane(pane).nav_history[1].kind,
+        ViewKind::Playlist(crate::presentation::model::view_data::PlaylistEntry {
+            index: 1,
+            name: "C".into(),
+        })
+    );
+    assert_eq!(p.pane(pane).nav_history[1].selection, [1]);
+    let origin = p.session.now_playing_from.as_ref().expect("origin");
+    assert_eq!(origin.kind, expected_retarget);
+    assert!(origin.selection.is_empty());
 }
 
 #[test]
@@ -281,7 +324,7 @@ fn reordering_a_server_playlist_view_moves_its_rows() {
     let pane = p.session.focused;
     p.view_data_in_mut(pane).selection = vec![0];
 
-    let positions = p.handle_reorder_tracks_selected(pane, 3, &[0]);
+    p.handle_reorder_tracks_selected(pane, 3, &[0]);
 
     let titles: Vec<&str> = p
         .view_data_in(pane)
@@ -290,7 +333,7 @@ fn reordering_a_server_playlist_view_moves_its_rows() {
         .map(|t| t.title.as_str())
         .collect();
     assert_eq!(titles, ["Track b", "Track c", "Track a"]);
-    assert_eq!(positions, [2]);
+    assert_eq!(p.view_data_in(pane).selection, [2]);
 }
 
 #[test]
@@ -513,6 +556,30 @@ fn paste_into_hovered_list() {
 }
 
 #[test]
+fn paste_into_queue_shifts_queue_selection() {
+    let mut p = player_with_playlists(&["A"]);
+    p.session.queue.tracks = vec![track("0"), track("q1"), track("q2")];
+    p.queue_selected_indices = vec![1, 2];
+    p.clipboard = vec![track("n1"), track("n2")];
+    hover(&mut p, ListPos::new(0, QUEUE_PANE_ID));
+
+    let _ = p.handle_paste_clipboard();
+
+    assert_eq!(p.queue_selected_indices, vec![3, 4]);
+    let titles: Vec<_> = p
+        .session
+        .queue
+        .tracks
+        .iter()
+        .map(|t| t.title.as_str())
+        .collect();
+    assert_eq!(
+        titles,
+        ["Track 0", "Track n1", "Track n2", "Track q1", "Track q2"]
+    );
+}
+
+#[test]
 fn like_toggles_current_track_in_first_playlist() {
     let mut p = player_with_playlists(&["A", "B"]);
     p.session.queue.set_queue(vec![track("x")], 100);
@@ -546,6 +613,140 @@ fn like_without_current_track_is_noop() {
     p.toggle_like_current_track();
     assert!(!p.is_current_track_liked());
     assert!(p.playlists.playlists[0].tracks.is_empty());
+}
+
+#[test]
+fn local_playlist_insert_and_remove_remap_every_view_of_it() {
+    let mut p = player_with_playlists(&["A"]);
+    p.playlists.playlists[0].tracks = vec![track("a"), track("b"), track("c")];
+    let pane = p.session.focused;
+    let mut history = ViewData::new_playlist(0, "A".into());
+    history.selection = vec![0, 2];
+    let mut current = ViewData::new_playlist(0, "A".into());
+    current.selection = vec![0, 2];
+    p.pane_mut(pane).nav_history = vec![std::sync::Arc::new(history), std::sync::Arc::new(current)];
+    p.pane_mut(pane).nav_history_pos = 1;
+    let mut origin = ViewData::new_playlist(0, "A".into());
+    origin.selection = vec![0, 2];
+    p.session.now_playing_from = Some(std::sync::Arc::new(origin));
+    let _ = p.split_pane(pane, crate::presentation::model::SplitDir::Horizontal);
+    let fork = p.session.focused;
+    p.view_data_in_mut(fork).selection = vec![1];
+
+    p.session.queue.tracks = vec![track("n")];
+    p.handle_add_to_playlist(QUEUE_PANE_ID, 0, &[0]);
+
+    assert_eq!(p.view_data_in(pane).selection, [1, 3]);
+    assert_eq!(p.view_data_in(fork).selection, [2]);
+    assert_eq!(p.pane(pane).nav_history[0].selection, [1, 3]);
+    assert_eq!(p.pane(fork).nav_history[0].selection, [1, 3]);
+    assert_eq!(
+        p.session.now_playing_from.as_ref().unwrap().selection,
+        [1, 3]
+    );
+    let inserted: Vec<&str> = p.playlists.playlists[0]
+        .tracks
+        .iter()
+        .map(|t| t.title.as_str())
+        .collect();
+    assert_eq!(inserted, ["Track n", "Track a", "Track b", "Track c"]);
+
+    p.handle_remove_from_playlist_batch(pane, &[1, 2]);
+
+    assert_eq!(p.view_data_in(pane).selection, [1]);
+    assert!(p.view_data_in(fork).selection.is_empty());
+    assert_eq!(p.pane(pane).nav_history[0].selection, [1]);
+    assert_eq!(p.session.now_playing_from.as_ref().unwrap().selection, [1]);
+    let remaining: Vec<&str> = p.playlists.playlists[0]
+        .tracks
+        .iter()
+        .map(|t| t.title.as_str())
+        .collect();
+    assert_eq!(remaining, ["Track n", "Track c"]);
+}
+
+#[test]
+fn reordering_a_local_playlist_keeps_selections_on_moved_rows() {
+    let mut p = player_with_playlists(&["A"]);
+    p.playlists.playlists[0].tracks = vec![track("a"), track("b"), track("c"), track("d")];
+    let pane = p.session.focused;
+    let mut history = ViewData::new_playlist(0, "A".into());
+    history.selection = vec![2];
+    let mut current = ViewData::new_playlist(0, "A".into());
+    current.selection = vec![0, 1];
+    p.pane_mut(pane).nav_history = vec![std::sync::Arc::new(history), std::sync::Arc::new(current)];
+    p.pane_mut(pane).nav_history_pos = 1;
+    let mut origin = ViewData::new_playlist(0, "A".into());
+    origin.selection = vec![0, 2];
+    p.session.now_playing_from = Some(std::sync::Arc::new(origin));
+    let _ = p.split_pane(pane, crate::presentation::model::SplitDir::Horizontal);
+    let fork = p.session.focused;
+    p.view_data_in_mut(fork).selection = vec![1];
+
+    p.handle_reorder_tracks_selected(pane, 4, &[0]);
+
+    assert_eq!(p.view_data_in(pane).selection, [0, 3]);
+    assert_eq!(p.view_data_in(fork).selection, [0]);
+    assert_eq!(p.pane(pane).nav_history[0].selection, [1]);
+    assert_eq!(
+        p.session.now_playing_from.as_ref().unwrap().selection,
+        [1, 3]
+    );
+    let titles: Vec<&str> = p.playlists.playlists[0]
+        .tracks
+        .iter()
+        .map(|t| t.title.as_str())
+        .collect();
+    assert_eq!(titles, ["Track b", "Track c", "Track d", "Track a"]);
+}
+
+#[test]
+fn pasting_into_a_local_playlist_shifts_its_selection() {
+    let mut p = player_with_playlists(&["A"]);
+    p.playlists.playlists[0].tracks = vec![track("a"), track("b")];
+    p.view_data_mut().selection = vec![1];
+    p.clipboard = vec![track("n1"), track("n2")];
+
+    let _ = p.handle_paste_clipboard();
+
+    assert_eq!(p.view_data().selection, [3]);
+    let titles: Vec<&str> = p.playlists.playlists[0]
+        .tracks
+        .iter()
+        .map(|t| t.title.as_str())
+        .collect();
+    assert_eq!(titles, ["Track n1", "Track n2", "Track a", "Track b"]);
+}
+
+#[test]
+fn trashbin_changes_remap_its_views_and_keep_source_selection() {
+    let mut p = player_with_playlists(&["A"]);
+    p.playlists.playlists[0].tracks = vec![track("a"), track("b"), track("c")];
+    let pane = p.session.focused;
+    let mut trash = ViewData::new_trashbin();
+    trash.selection = vec![0, 2];
+    let mut active = ViewData::new_playlist(0, "A".into());
+    active.selection = vec![0];
+    p.pane_mut(pane).nav_history = vec![std::sync::Arc::new(trash), std::sync::Arc::new(active)];
+    p.pane_mut(pane).nav_history_pos = 1;
+    let mut origin = ViewData::new_trashbin();
+    origin.selection = vec![0, 2];
+    p.session.now_playing_from = Some(std::sync::Arc::new(origin));
+
+    p.handle_add_to_trashbin(pane, &[0]);
+    assert_eq!(p.view_data_in(pane).selection, [0]);
+    p.trashbin.add_tracks([track("b"), track("c")].iter());
+
+    p.handle_remove_from_trashbin(pane, &[1]);
+
+    assert_eq!(p.view_data_in(pane).selection, [0]);
+    assert_eq!(p.pane(pane).nav_history[0].selection, [0, 1]);
+    assert_eq!(
+        p.session.now_playing_from.as_ref().unwrap().selection,
+        [0, 1]
+    );
+    let trash_titles: Vec<&str> = p.trashbin.tracks.iter().map(|t| t.title.as_str()).collect();
+    assert_eq!(trash_titles, ["Track a", "Track c"]);
 }
 
 #[test]

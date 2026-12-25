@@ -10,6 +10,10 @@ auto-generated compare link below it.
 
 ## [Unreleased]
 
+### Fixed
+
+- Selection is updated when any changes (add, delete, shuffle) are made in the tracklist.
+
 ## [1.9.1] - 2026-12-24
 
 ### Added

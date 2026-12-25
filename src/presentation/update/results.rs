@@ -377,15 +377,7 @@ impl MusicPlayer {
         self.notify((self.strings.download_complete)(&path));
         self.thumbnail_index
             .mark_downloaded(track.source, track.primary_id());
-        let panes: Vec<PaneId> = self.pane_ids_unsorted();
-        for pane in panes {
-            if matches!(self.view_data_in(pane).kind, ViewKind::Downloads) {
-                if let Some(tracks) = self.view_data_in_mut(pane).tracks_mut() {
-                    tracks.push(track.clone());
-                }
-            }
-        }
-        self.download_registry.register(track);
+        self.register_download(track);
     }
 
     /// A lyrics fetch finished: apply it to every pane waiting on lyrics
@@ -664,7 +656,7 @@ impl MusicPlayer {
         else {
             return;
         };
-        let count = self.playlists.insert_tracks_at(idx, tracks.iter(), PREPEND);
+        let count = self.insert_local_playlist_tracks(idx, tracks, PREPEND);
         self.thumbnail_index.seed_tracks(tracks);
         self.notify((self.strings.added_to)(count, name));
     }
@@ -788,7 +780,10 @@ impl MusicPlayer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::infrastructure::data::config;
+    use crate::{
+        infrastructure::data::config,
+        presentation::{model::ViewData, test_support::track},
+    };
 
     #[test]
     fn pause_drops_an_abandoned_load() {
@@ -815,6 +810,84 @@ mod tests {
             .iter()
             .any(|t| t.title == "Fetched"));
         assert!(p.playlists.playlists[0].tracks.is_empty());
+    }
+
+    #[test]
+    fn downloads_updates_keep_selection_on_surviving_tracks() {
+        let mut p = MusicPlayer::new_with(config::Config::default());
+        for id in ["a", "b", "c"] {
+            p.download_registry.register(track(id));
+        }
+        let tracks = p.download_registry.tracks().into_iter().cloned().collect();
+        p.reset_test_pane(vec![ViewData::new_downloads(tracks)]);
+        let index_of = |p: &MusicPlayer, id: &str| {
+            p.view_data()
+                .tracks()
+                .iter()
+                .position(|t| t.title == format!("Track {id}"))
+                .unwrap()
+        };
+        let mut selection = vec![index_of(&p, "a"), index_of(&p, "c")];
+        selection.sort_unstable();
+        p.view_data_mut().selection = selection;
+
+        let key_b = track("b").cache_key();
+        p.download_registry.remove(&key_b);
+        let pane = p.session.focused;
+        p.sync_downloads_view(pane);
+
+        let selected_titles = |p: &MusicPlayer| -> Vec<String> {
+            p.view_data()
+                .selection
+                .iter()
+                .map(|&index| p.view_data().tracks()[index].title.clone())
+                .collect()
+        };
+        assert_eq!(selected_titles(&p), ["Track a", "Track c"]);
+
+        p.process_download_complete(track("d"));
+
+        assert_eq!(selected_titles(&p), ["Track a", "Track c"]);
+        assert_eq!(p.view_data().tracks().len(), 3);
+        assert!(p.view_data().tracks().iter().any(|t| t.title == "Track d"));
+    }
+
+    #[test]
+    fn deleting_from_downloads_resyncs_the_other_pane_selection() {
+        let mut p = MusicPlayer::new_with(config::Config::default());
+        for id in ["a", "b", "c"] {
+            p.download_registry.register(track(id));
+        }
+        let tracks = p.download_registry.tracks().into_iter().cloned().collect();
+        p.reset_test_pane(vec![ViewData::new_downloads(tracks)]);
+        let pane = p.session.focused;
+        let _ = p.split_pane(pane, crate::presentation::model::SplitDir::Horizontal);
+        let focused = p.session.focused;
+        let index_of = |p: &MusicPlayer, id: &str| {
+            p.view_data()
+                .tracks()
+                .iter()
+                .position(|t| t.title == format!("Track {id}"))
+                .unwrap()
+        };
+        let index_a = index_of(&p, "a");
+        let index_b = index_of(&p, "b");
+        p.view_data_in_mut(pane).selection = vec![index_a];
+        p.view_data_in_mut(focused).selection = vec![index_b];
+
+        p.handle_delete_selected();
+
+        let remaining_focused: Vec<&str> = p
+            .view_data_in(focused)
+            .tracks()
+            .iter()
+            .map(|t| t.title.as_str())
+            .collect();
+        assert_eq!(remaining_focused, ["Track a", "Track c"]);
+        assert!(p.view_data_in(focused).selection.is_empty());
+        assert_eq!(p.view_data_in(pane).selection.len(), 1);
+        let selected = p.view_data_in(pane).selection[0];
+        assert_eq!(p.view_data_in(pane).tracks()[selected].title, "Track a");
     }
 
     #[test]

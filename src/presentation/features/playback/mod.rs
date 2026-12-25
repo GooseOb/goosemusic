@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use tracing::debug;
 
 use crate::{
-    domain::{catalog::ProviderId, library::Track, listening::PlayEndReason},
+    domain::{
+        catalog::ProviderId, library::Track, listening::PlayEndReason, playback::RecentRecorded,
+    },
     infrastructure::{
         data::{cache::StreamCache, JsonFileStore},
         providers,
@@ -18,7 +20,9 @@ use crate::{
             QUEUE_PANE_ID, RECENT_PANE_ID,
         },
     },
-    util::{remap_reinserted_indices, remap_removed_indices},
+    util::{
+        remap_inserted_indices, remap_permuted_indices, remap_removed_indices, remap_removed_prefix,
+    },
 };
 
 /// Where an edited track also has to be written back: the copy inside a local
@@ -134,10 +138,35 @@ impl MusicPlayer {
     /// without playing. Trashed tracks stay in the queue and are skipped when
     /// playback reaches them.
     pub fn set_queue(&mut self, tracks: Vec<Track>) {
-        self.session
+        crate::presentation::model::view_data::remap_selection_for_tracks(
+            &mut self.queue_selected_indices,
+            &self.session.queue.tracks,
+            &tracks,
+        );
+        if let Some(recorded) = self
+            .session
             .queue
-            .set_queue(tracks, self.config.max_recently_played);
+            .set_queue(tracks, self.config.max_recently_played)
+        {
+            Self::remap_recent_selection(&mut self.recent_selected_indices, recorded);
+        }
         self.skip_trashed_and_play_current();
+    }
+
+    /// Remap the recently-played selection for a recorded track: an already
+    /// present row follows it to the front, every other selected row shifts
+    /// by one, and entries past the history cap drop out.
+    fn remap_recent_selection(selection: &mut Vec<usize>, recorded: RecentRecorded) {
+        if selection.is_empty() {
+            return;
+        }
+        selection.retain_mut(|index| {
+            recorded.remap_index(*index).is_some_and(|next| {
+                *index = next;
+                true
+            })
+        });
+        selection.sort_unstable();
     }
 
     /// Randomize the order of the tracks after the current one, keeping the
@@ -146,8 +175,8 @@ impl MusicPlayer {
     /// rows visibly move to show the new order. A list search open on the
     /// queue is re-run because its matched indices moved.
     pub fn shuffle_queue(&mut self) -> Task<Message> {
-        self.session.queue.shuffle_upcoming(random_seed());
-        self.queue_selected_indices.clear();
+        let permutation = self.session.queue.shuffle_upcoming(random_seed());
+        remap_permuted_indices(&mut self.queue_selected_indices, &permutation);
         self.save_session();
         self.list_search_in(QUEUE_PANE_ID, ListSearchTarget::Tracks)
             .map(|search| search.query.clone())
@@ -159,9 +188,12 @@ impl MusicPlayer {
     /// point for (re)starting playback on a queue that may begin with
     /// trashed tracks.
     fn skip_trashed_and_play_current(&mut self) {
+        let before = self.session.queue.tracks.len();
         self.session
             .queue
             .skip_while(|track| self.trashbin.contains(track));
+        let removed = before - self.session.queue.tracks.len();
+        remap_removed_prefix(&mut self.queue_selected_indices, removed);
         if let Some(first) = self.session.queue.current().cloned() {
             let preferred = if first
                 .best_stream_provider(first.source, providers::capabilities)
@@ -424,16 +456,15 @@ impl MusicPlayer {
         });
     }
 
-    pub fn handle_reorder_queue(&mut self, drop_idx: usize, indices: &[usize]) -> Vec<usize> {
+    pub fn handle_reorder_queue(&mut self, drop_idx: usize, indices: &[usize]) {
         let selection = std::mem::take(&mut self.queue_selected_indices);
-        let new_positions = crate::util::reorder_tracks(
+        self.queue_selected_indices = crate::util::reorder_tracks(
             &mut self.session.queue.tracks,
             drop_idx,
             indices,
             selection,
         );
         self.save_session();
-        new_positions
     }
 
     pub fn handle_add_to_queue(&mut self, pane: PaneId, indices: &[usize]) {
@@ -447,27 +478,27 @@ impl MusicPlayer {
             .queue
             .tracks
             .splice(insert_at..insert_at, tracks);
+        remap_inserted_indices(&mut self.queue_selected_indices, insert_at, inserted);
         self.save_session();
         let tr = self.strings;
         self.notify((tr.added_to)(inserted, tr.queue));
-        self.clear_selection_if_touched_in(pane, indices);
     }
 
     pub fn handle_remove_from_queue_batch(&mut self, indices: &[usize]) {
         let removed = crate::util::remove_at(&mut self.session.queue.tracks, indices);
+        remap_removed_indices(&mut self.queue_selected_indices, indices);
         self.media_controls_dirty = true;
         self.save_session();
         let tr = self.strings;
         self.notify((tr.removed_from)(removed, tr.queue));
-        self.clear_selection_if_touched_in(QUEUE_PANE_ID, indices);
     }
 
     pub fn handle_remove_from_recent_batch(&mut self, indices: &[usize]) {
         let removed = self.session.queue.remove_recent_at(indices);
+        remap_removed_indices(&mut self.recent_selected_indices, indices);
         self.save_session();
         let tr = self.strings;
         self.notify((tr.removed_from)(removed, tr.recently_played));
-        self.clear_selection_if_touched_in(RECENT_PANE_ID, indices);
     }
 
     pub fn toggle_play_pause(&mut self) {
@@ -493,19 +524,18 @@ impl MusicPlayer {
     pub fn next_track(&mut self) {
         self.finish_listen(PlayEndReason::Skipped);
         let before = self.session.queue.tracks.len();
-        self.session
+        if let Some(recorded) = self
+            .session
             .queue
-            .advance_after_play(self.config.max_recently_played);
+            .advance_after_play(self.config.max_recently_played)
+        {
+            Self::remap_recent_selection(&mut self.recent_selected_indices, recorded);
+        }
         self.session
             .queue
             .skip_while(|track| self.trashbin.contains(track));
         let removed = before - self.session.queue.tracks.len();
-        if removed > 0 {
-            remap_removed_indices(
-                &mut self.queue_selected_indices,
-                &(0..removed).collect::<Vec<_>>(),
-            );
-        }
+        remap_removed_prefix(&mut self.queue_selected_indices, removed);
 
         if let Some(t) = self.session.queue.current() {
             self.track_loading = true;
@@ -525,8 +555,9 @@ impl MusicPlayer {
         else {
             return;
         };
-        self.session.queue.restore_previous(prev_pos);
-        remap_reinserted_indices(&mut self.queue_selected_indices, &[0]);
+        let removed_recent = self.session.queue.restore_previous(prev_pos);
+        remap_inserted_indices(&mut self.queue_selected_indices, 0, 1);
+        remap_removed_prefix(&mut self.recent_selected_indices, removed_recent);
         self.track_loading = true;
         if let Some(t) = self.session.queue.current() {
             let t = t.clone();
@@ -611,7 +642,7 @@ fn random_seed() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::infrastructure::data::config;
+    use crate::{infrastructure::data::config, presentation::test_support::track as id_track};
 
     fn player() -> MusicPlayer {
         MusicPlayer::new_with(config::Config::default())
@@ -622,29 +653,6 @@ mod tests {
         let mut p = player();
         p.play_track_internal(&Track::default(), ProviderId::YouTube);
         assert!(!p.track_loading);
-    }
-
-    fn titled_tracks(count: usize) -> Vec<Track> {
-        (0..count)
-            .map(|i| Track {
-                title: format!("Track {i}"),
-                ..Track::default()
-            })
-            .collect()
-    }
-
-    fn id_track(id: &str) -> Track {
-        Track::from_provider(
-            ProviderId::YouTube,
-            id.into(),
-            format!("https://example.com/{id}"),
-            format!("Track {id}"),
-            "Artist",
-            10,
-            String::new(),
-            None,
-            None,
-        )
     }
 
     #[test]
@@ -684,9 +692,43 @@ mod tests {
     }
 
     #[test]
-    fn shuffling_the_queue_keeps_the_current_track_first_and_clears_selection() {
+    fn removing_queue_rows_remaps_the_selection() {
         let mut p = player();
-        p.session.queue.tracks = titled_tracks(10);
+        p.session.queue.tracks = (0..5).map(|i| id_track(&i.to_string())).collect();
+        p.queue_selected_indices = vec![1, 3, 4];
+
+        p.handle_remove_from_queue_batch(&[0, 3]);
+
+        assert_eq!(p.queue_selected_indices, vec![0, 2]);
+    }
+
+    #[test]
+    fn adding_to_queue_shifts_the_selection_for_inserted_rows() {
+        let mut p = player();
+        p.session.queue.tracks = (0..4).map(|i| id_track(&i.to_string())).collect();
+        p.session.queue.recently_played = vec![id_track("a"), id_track("b")].into();
+        p.queue_selected_indices = vec![0, 2, 3];
+
+        p.handle_add_to_queue(RECENT_PANE_ID, &[0, 1]);
+
+        assert_eq!(p.queue_selected_indices, vec![0, 4, 5]);
+    }
+
+    #[test]
+    fn removing_recent_rows_remaps_the_recent_selection() {
+        let mut p = player();
+        p.session.queue.recently_played = (0..4).map(|i| id_track(&i.to_string())).collect();
+        p.recent_selected_indices = vec![0, 2, 3];
+
+        p.handle_remove_from_recent_batch(&[1]);
+
+        assert_eq!(p.recent_selected_indices, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn shuffling_the_queue_keeps_the_current_track_first_and_follows_selected_rows() {
+        let mut p = player();
+        p.session.queue.tracks = (0..10).map(|i| id_track(&i.to_string())).collect();
         p.queue_selected_indices = vec![3];
 
         let _ = p.shuffle_queue();
@@ -695,7 +737,31 @@ mod tests {
             p.session.queue.current().map(|t| t.title.as_str()),
             Some("Track 0")
         );
-        assert!(p.queue_selected_indices.is_empty());
+        assert_eq!(p.queue_selected_indices.len(), 1);
+        let selected = p.queue_selected_indices[0];
+        assert_ne!(selected, 0);
+        assert_eq!(p.session.queue.tracks[selected].title, "Track 3");
+    }
+
+    #[test]
+    fn set_queue_keeps_selection_on_surviving_tracks() {
+        let mut p = player();
+        p.session.queue.tracks = (0..3).map(|i| id_track(&i.to_string())).collect();
+        p.queue_selected_indices = vec![0, 2];
+
+        p.set_queue(vec![id_track("2"), id_track("3"), id_track("0")]);
+
+        assert_eq!(
+            titles(&p.session.queue.tracks),
+            ["Track 2", "Track 3", "Track 0"]
+        );
+        assert_eq!(p.queue_selected_indices, [0, 2]);
+        assert_eq!(p.session.queue.tracks[0].title, "Track 2");
+        assert_eq!(p.session.queue.tracks[2].title, "Track 0");
+    }
+
+    fn titles(tracks: &[Track]) -> Vec<&str> {
+        tracks.iter().map(|t| t.title.as_str()).collect()
     }
 
     #[test]

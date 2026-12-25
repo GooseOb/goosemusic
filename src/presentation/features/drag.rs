@@ -364,9 +364,7 @@ impl MusicPlayer {
         // by the row highlight, so there is no separate insertion bar.
         if let Some(DropTarget::PlaylistAdd(playlist_idx)) = self.drag.drop_target.clone() {
             let tracks = self.get_tracks_at(&indices, source);
-            let count = self
-                .playlists
-                .insert_tracks_at(playlist_idx, tracks.iter(), PREPEND);
+            let count = self.insert_local_playlist_tracks(playlist_idx, &tracks, PREPEND);
             let name = &self.playlists.playlists[playlist_idx].name;
             self.notify((self.strings.added_to)(count, name));
             return Task::none();
@@ -409,6 +407,7 @@ impl MusicPlayer {
         let tracks = self.get_tracks_at(indices, source);
         let inserted = tracks.len();
         self.session.queue.tracks.splice(clamped..clamped, tracks);
+        crate::util::remap_inserted_indices(&mut self.queue_selected_indices, clamped, inserted);
         self.save_session();
         self.notify((self.strings.added_to)(inserted, self.strings.queue));
     }
@@ -457,7 +456,7 @@ impl MusicPlayer {
             .iter()
             .filter_map(|&i| self.get_track_at(ListPos::new(i, source)))
             .collect();
-        let inserted = self.playlists.insert_tracks_at(sp, tracks.iter(), clamped);
+        let inserted = self.insert_local_playlist_tracks(sp, &tracks, clamped);
         self.save_session();
         if inserted > 0 {
             self.notify((self.strings.added_to)(
@@ -468,20 +467,17 @@ impl MusicPlayer {
         Task::none()
     }
 
-    /// Handle reordering within the same list. The selection is always
-    /// remapped to reflect the new positions of all selected tracks — both
-    /// the moved ones and any that merely shifted.
+    /// Handle reordering within the same list; the mutation methods own the
+    /// selection remap.
     fn handle_same_list_reorder(&mut self, pane: PaneId, drop_idx: usize, indices: &[usize]) {
         if drop_idx > self.track_count_in(pane) {
             return;
         }
 
         if pane == QUEUE_PANE_ID {
-            self.queue_selected_indices = self.handle_reorder_queue(drop_idx, indices);
-            self.save_session();
+            self.handle_reorder_queue(drop_idx, indices);
         } else if is_main_pane(pane) {
-            let positions = self.handle_reorder_tracks_selected(pane, drop_idx, indices);
-            self.view_data_in_mut(pane).selection = positions;
+            self.handle_reorder_tracks_selected(pane, drop_idx, indices);
         }
     }
 
@@ -538,9 +534,8 @@ impl MusicPlayer {
         geo.rows.len().min(count)
     }
 
-    /// Reorder an existing playlist row within the sidebar list. The active
-    /// `Playlist` view selection is remapped so the same playlist stays
-    /// selected after its index changes.
+    /// Reorder an existing playlist row within the sidebar list, keeping every
+    /// view pointed at the same playlist after indices shift.
     pub fn handle_playlist_drop(&mut self) {
         let Some(DropTarget::PlaylistReorder { from, to }) = self.drag.drop_target.clone() else {
             return;
@@ -548,27 +543,21 @@ impl MusicPlayer {
         if from >= self.playlists.playlists.len() || to > self.playlists.playlists.len() {
             return;
         }
-        crate::util::move_items(&mut self.playlists.playlists, to, &[from]);
+        let (landed, _) = crate::util::move_items(&mut self.playlists.playlists, to, &[from]);
         self.playlists.save();
-
-        // Keep the active Playlist view pointed at the same playlist. After
-        // `reorder_tracks`, the moved row lands at `to - removed_before` where
-        // `removed_before = from < to`. Other selections shift down by one if
-        // the moved row passed above them, then shift again if the moved row
-        // is inserted at or before their new position.
-        let removed_before = usize::from(from < to);
-        let landed = to - removed_before;
-        if let ViewKind::Playlist(entry) = &mut self.view_data_mut().kind {
-            if entry.index == from {
-                entry.index = landed;
-            } else {
-                let mut new_sp = entry.index - usize::from(from < entry.index);
-                if landed <= new_sp {
-                    new_sp += 1;
+        self.for_each_view_mut(
+            |kind| matches!(kind, ViewKind::Playlist(_)),
+            |view| {
+                if let ViewKind::Playlist(entry) = &mut view.kind {
+                    crate::util::remap_reordered_indices(
+                        std::slice::from_mut(&mut entry.index),
+                        &[from],
+                        landed,
+                        1,
+                    );
                 }
-                entry.index = new_sp;
-            }
-        }
+            },
+        );
         self.notify(self.strings.reordered_playlist);
     }
 
@@ -607,7 +596,22 @@ impl MusicPlayer {
         item: &LibraryItem,
         insert_at: usize,
     ) -> Task<Message> {
+        let old_len = self.playlists.playlists.len();
         let idx = self.playlists.create_at(&item.title, insert_at);
+        if idx < old_len {
+            self.for_each_view_mut(
+                |kind| matches!(kind, ViewKind::Playlist(_)),
+                |view| {
+                    if let ViewKind::Playlist(entry) = &mut view.kind {
+                        crate::util::remap_inserted_indices(
+                            std::slice::from_mut(&mut entry.index),
+                            idx,
+                            1,
+                        );
+                    }
+                },
+            );
+        }
         let name = self.playlists.playlists[idx].name.clone();
 
         let kind_str = item.kind.browse_kind();
@@ -827,6 +831,34 @@ mod tests {
                 < f32::EPSILON
         );
         assert!((rect.height - crate::presentation::theme::DROP_LINE_HEIGHT).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn copying_tracks_into_queue_shifts_queue_selection() {
+        let mut p = player_with_queue(4);
+        let source = p.session.focused;
+        p.view_data_mut()
+            .set_tracks(vec![titled_track("a"), titled_track("b")]);
+        p.queue_selected_indices = vec![1, 3];
+
+        p.copy_to_queue(source, &[0, 1], 2);
+
+        assert_eq!(
+            titles(&p.session.queue.tracks),
+            ["Track 0", "Track 1", "Track a", "Track b", "Track 2", "Track 3"]
+        );
+        assert_eq!(p.queue_selected_indices, vec![1, 5]);
+    }
+
+    fn titled_track(id: &str) -> Track {
+        Track {
+            title: format!("Track {id}"),
+            ..Track::default()
+        }
+    }
+
+    fn titles(tracks: &[Track]) -> Vec<&str> {
+        tracks.iter().map(|t| t.title.as_str()).collect()
     }
 
     #[test]

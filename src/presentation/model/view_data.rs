@@ -564,4 +564,38 @@ impl ViewData {
             _ => None,
         }
     }
+
+    /// Replace the view's tracks while keeping selected rows aligned by their
+    /// provider identity.
+    pub fn replace_tracks_keeping_selection(&mut self, tracks: Vec<Track>) {
+        let old = match &self.content {
+            LoadState::Ready(tracks) => tracks.as_slice(),
+            _ => &[],
+        };
+        remap_selection_for_tracks(&mut self.selection, old, &tracks);
+        self.set_tracks(tracks);
+    }
+}
+
+fn tracks_to_keys(tracks: &[Track]) -> Vec<(ProviderId, &str)> {
+    tracks
+        .iter()
+        .map(|track| (track.source, track.primary_id()))
+        .collect()
+}
+
+/// Reconcile `selection` after replacing `old_tracks` with `new_tracks`,
+/// matching rows by borrowed provider identity (no key allocations per track).
+pub(crate) fn remap_selection_for_tracks(
+    selection: &mut Vec<usize>,
+    old_tracks: &[Track],
+    new_tracks: &[Track],
+) {
+    if !selection.is_empty() {
+        crate::util::remap_indices_by_key(
+            selection,
+            &tracks_to_keys(old_tracks),
+            &tracks_to_keys(new_tracks),
+        );
+    }
 }

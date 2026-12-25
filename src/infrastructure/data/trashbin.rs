@@ -71,16 +71,24 @@ impl TrashStore {
 
     /// Remove every track whose cache key is in `keys`. Key-based (rather
     /// than positional) so removal works from any view showing the track,
-    /// not just the trashbin view itself.
-    pub fn remove_keys(&mut self, keys: &std::collections::HashSet<String>) -> usize {
+    /// not just the trashbin view itself. Returns the removed original
+    /// positions so callers can remap their selections without rescanning.
+    pub fn remove_keys(&mut self, keys: &std::collections::HashSet<String>) -> Vec<usize> {
         if keys.is_empty() {
-            return 0;
+            return Vec::new();
         }
-        let before = self.tracks.len();
-        self.tracks.retain(|t| !keys.contains(&t.cache_key()));
-        self.keys.retain(|key| !keys.contains(key));
-        let removed = before - self.tracks.len();
-        if removed > 0 {
+        let mut removed = Vec::new();
+        let mut index = 0;
+        self.tracks.retain(|track| {
+            let drop_it = keys.contains(&track.cache_key());
+            if drop_it {
+                removed.push(index);
+            }
+            index += 1;
+            !drop_it
+        });
+        if !removed.is_empty() {
+            self.keys.retain(|key| !keys.contains(key));
             self.save();
         }
         removed
@@ -137,11 +145,13 @@ mod tests {
             .iter()
             .map(ToString::to_string)
             .collect();
-        assert_eq!(store.remove_keys(&keys), 2);
+        assert_eq!(store.remove_keys(&keys), [0, 2]);
         assert_eq!(store.len(), 1);
         assert!(store.contains(&mk("b")));
         assert!(!store.contains(&mk("a")));
-        assert_eq!(store.remove_keys(&std::collections::HashSet::new()), 0);
+        assert!(store
+            .remove_keys(&std::collections::HashSet::new())
+            .is_empty());
     }
 
     #[test]

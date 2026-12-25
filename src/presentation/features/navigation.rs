@@ -1,5 +1,5 @@
 use crate::{
-    domain::catalog::SearchScope,
+    domain::{catalog::SearchScope, library::Track},
     presentation::{
         model::{
             interaction::ListPos,
@@ -74,15 +74,41 @@ impl MusicPlayer {
             .chain(lyrics_task)
     }
 
-    pub(super) fn sync_downloads_view(&mut self, pane: PaneId) {
+    pub(crate) fn sync_downloads_view(&mut self, pane: PaneId) {
         if matches!(self.view_data_in(pane).kind, ViewKind::Downloads) {
-            let tracks = self
+            let tracks: Vec<_> = self
                 .download_registry
                 .tracks()
                 .into_iter()
                 .cloned()
                 .collect();
-            self.view_data_in_mut(pane).set_tracks(tracks);
+            self.view_data_in_mut(pane)
+                .replace_tracks_keeping_selection(tracks);
+        }
+    }
+
+    pub(crate) fn register_download(&mut self, track: Track) {
+        self.download_registry.register(track);
+        self.sync_downloads_views();
+    }
+
+    pub(crate) fn remove_downloads(&mut self, keys: &[String]) -> usize {
+        let removed = keys
+            .iter()
+            .filter(|key| self.download_registry.remove(key).is_some())
+            .count();
+        if removed > 0 {
+            self.sync_downloads_views();
+        }
+        removed
+    }
+
+    fn sync_downloads_views(&mut self) {
+        for pane in self.pane_ids_unsorted() {
+            if matches!(self.view_data_in(pane).kind, ViewKind::Downloads) {
+                self.sync_downloads_view(pane);
+                self.seed_active_view_thumbnails(pane);
+            }
         }
     }
 
