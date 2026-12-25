@@ -140,6 +140,16 @@ impl MusicPlayer {
             .chain(lyrics_task)
     }
 
+    pub(crate) fn replace_pane_with_search(&mut self, pane_id: PaneId) -> Task<Message> {
+        let pane = self.pane(pane_id);
+        let provider = pane.search_provider;
+        let scope = pane.search_scope;
+        self.push_new_view(
+            pane_id,
+            ViewData::new_search(String::new(), provider, scope),
+        )
+    }
+
     pub fn handle_navigate_to(&mut self, pane: PaneId, data: ViewData) -> Task<Message> {
         if self.view_data_in(pane).same_kind(&data) {
             return Task::none();

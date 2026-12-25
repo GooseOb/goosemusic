@@ -5,7 +5,7 @@ use crate::{
     domain::library::Track,
     infrastructure::{data::JsonFileStore, providers},
     presentation::{
-        model::{pane::PaneId, Pane, ViewKind},
+        model::{pane::PaneId, ViewKind},
         update::{ListPos, Message, MusicPlayer, Task, ViewData, PREPEND},
     },
 };
@@ -128,13 +128,14 @@ impl MusicPlayer {
     }
 
     pub fn save_browse_as_playlist(&mut self, pane: PaneId) -> Task<Message> {
-        let name = match &self.view_data_in(pane).kind {
+        let view = self.view_data_in(pane);
+        let name = match &view.kind {
             ViewKind::Album(r) => r.name.clone(),
             ViewKind::PlaylistView(r) => r.name.clone(),
             ViewKind::SongRadio(data) | ViewKind::ArtistRadio(data) => data.title.clone(),
             _ => return Task::none(),
         };
-        let tracks = self.view_data_in(pane).tracks().to_vec();
+        let tracks = view.tracks().to_vec();
         if tracks.is_empty() {
             return Task::none();
         }
@@ -228,16 +229,7 @@ impl MusicPlayer {
                 })
                 .collect();
             for pane in panes {
-                let &Pane {
-                    search_scope: scope,
-                    search_provider: provider,
-                    ..
-                } = self.pane(pane);
-                // let provider = self.pane(pane).search_provider;
-                // let scope = self.pane(pane).search_scope;
-                nav_task = nav_task.chain(
-                    self.push_new_view(pane, ViewData::new_search(String::new(), provider, scope)),
-                );
+                nav_task = nav_task.chain(self.replace_pane_with_search(pane));
             }
             if self.session.panes.contains_key(&prev_focus) {
                 self.session.focused = prev_focus;

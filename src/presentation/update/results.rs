@@ -456,34 +456,26 @@ impl MusicPlayer {
         let mut cache_write: Option<crate::infrastructure::lyrics::Lyrics> = None;
         let panes: Vec<PaneId> = self.pane_ids_unsorted();
         for pane in panes {
-            let waiting = self.lyrics_in(pane).is_some_and(|data| {
-                data.state.track_id.as_deref() == Some(track_id)
+            let Some(language) = self.lyrics_in(pane).and_then(|data| {
+                let waiting = data.state.track_id.as_deref() == Some(track_id)
                     && data.provider == provider
                     && !data.state.editing
                     && matches!(
                         data.state.lyrics,
                         crate::infrastructure::support::load_state::LoadState::Ready(_)
-                    )
-            });
-            if !waiting {
+                    );
+                if !waiting {
+                    return None;
+                }
+                let language = match &result {
+                    Ok(t) => t.language.clone(),
+                    Err(_) => data.state.loading_translation.clone()?,
+                };
+                (data.state.loading_translation.as_deref() == Some(language.as_str()))
+                    .then_some(language)
+            }) else {
                 continue;
-            }
-            let language = match &result {
-                Ok(t) => t.language.clone(),
-                Err(_) => match self
-                    .lyrics_in(pane)
-                    .and_then(|data| data.state.loading_translation.clone())
-                {
-                    Some(language) => language,
-                    None => continue,
-                },
             };
-            let wants_it = self.lyrics_in(pane).is_some_and(|data| {
-                data.state.loading_translation.as_deref() == Some(language.as_str())
-            });
-            if !wants_it {
-                continue;
-            }
             self.flush_note_draft(pane);
             let mut failure = None;
             {
@@ -538,20 +530,12 @@ impl MusicPlayer {
         }
     }
 
-    fn slot_tracks(&self, pane: PaneId, idx: usize) -> &[crate::domain::library::Track] {
-        match self.pane(pane).nav_history.get(idx).map(|v| &v.kind) {
-            Some(ViewKind::Playlist(entry)) => self
-                .playlists
-                .playlists
-                .get(entry.index)
-                .map_or(&[], |p| &p.tracks),
-            Some(ViewKind::Trashbin) => &self.trashbin.tracks,
-            _ => self
-                .pane(pane)
-                .nav_history
-                .get(idx)
-                .map_or(&[], |v| v.tracks()),
-        }
+    fn slot_tracks(&self, pane_id: PaneId, idx: usize) -> &[crate::domain::library::Track] {
+        let pane = self.pane(pane_id);
+        let Some(view) = pane.nav_history.get(idx) else {
+            return &[];
+        };
+        self.tracks_for_view(view)
     }
 
     fn set_track_at_slot(

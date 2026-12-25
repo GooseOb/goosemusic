@@ -27,8 +27,6 @@ impl MusicPlayer {
     }
 
     pub fn handle_tick(&mut self) -> Task<Message> {
-        let mut task = Task::none();
-
         // A "play when the list arrives" is only meaningful while its request
         // is still the one its view is waiting for; navigating away from that
         // view drops the request, and the entry with it.
@@ -57,15 +55,13 @@ impl MusicPlayer {
         self.flush_stats(false);
         self.flush_server_playlist_renames();
 
-        for pane in self.pane_ids_unsorted() {
+        Task::batch(self.pane_ids_unsorted().into_iter().filter_map(|pane| {
             self.refresh_stats_snapshot(pane);
-            if self.lyrics_in(pane).is_some() {
-                self.ensure_lyrics_for_current(pane);
-                self.flush_note_draft(pane);
-                task = task.chain(self.maybe_autoscroll_lyrics(pane));
-            }
-        }
-        task
+            self.lyrics_in(pane)?;
+            self.ensure_lyrics_for_current(pane);
+            self.flush_note_draft(pane);
+            Some(self.maybe_autoscroll_lyrics(pane))
+        }))
     }
 
     fn expire_notification(&mut self) {

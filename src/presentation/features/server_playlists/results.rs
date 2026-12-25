@@ -157,16 +157,11 @@ impl MusicPlayer {
         &mut self,
         target: &ServerPlaylistId,
     ) -> Task<Message> {
-        let panes = self.panes_showing(target);
-        let mut task = Task::none();
-        for pane in panes {
-            let provider = self.pane(pane).search_provider;
-            let scope = self.pane(pane).search_scope;
-            task = task.chain(
-                self.push_new_view(pane, ViewData::new_search(String::new(), provider, scope)),
-            );
-        }
-        task
+        Task::batch(
+            self.panes_showing(target)
+                .into_iter()
+                .map(|pane| self.replace_pane_with_search(pane)),
+        )
     }
 }
 

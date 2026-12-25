@@ -308,8 +308,7 @@ impl MusicPlayer {
                 self.selection_anchor = None;
                 if self.list_search.is_some() {
                     self.list_search = None;
-                } else if self.pane(pane).show_search_history {
-                    self.pane_mut(pane).show_search_history = false;
+                } else if self.close_search_history(pane) {
                     self.drag.clear_hovered_search_history();
                 } else if let Some(hovered) = self.focused_hovered_track() {
                     self.clear_selection_in(hovered.pane);

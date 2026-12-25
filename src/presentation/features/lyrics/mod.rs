@@ -76,25 +76,26 @@ impl<'a> Iterator for DisplayedLines<'a> {
 }
 
 impl MusicPlayer {
-    pub fn handle_show_lyrics(&mut self, pane: PaneId) -> Task<Message> {
-        if matches!(self.view_data_in(pane).kind, ViewKind::Lyrics(_)) {
-            return self.handle_navigate_back(pane);
-        }
+    pub fn handle_show_lyrics(&mut self, pane_id: PaneId) -> Task<Message> {
+        let pane = self.pane(pane_id);
+        let is_lyrics = matches!(pane.view_data().kind, ViewKind::Lyrics(_));
         // Back from a lyrics view leaves it in forward history; reopening
         // returns to it instead of pushing a duplicate, so provider and mode
         // survive the toggle.
-        let pos = self.pane(pane).nav_history_pos;
-        let forward_is_lyrics = self
-            .pane(pane)
+        let pos = pane.nav_history_pos;
+        let forward_is_lyrics = pane
             .nav_history
             .get(pos + 1)
             .is_some_and(|view| matches!(view.kind, ViewKind::Lyrics(_)));
+        if is_lyrics {
+            return self.handle_navigate_back(pane_id);
+        }
         if forward_is_lyrics {
-            return self.handle_navigate_forward(pane);
+            return self.handle_navigate_forward(pane_id);
         }
         let provider = self.config.default_lyrics_provider;
         self.handle_navigate_to(
-            pane,
+            pane_id,
             ViewData::new_lyrics(provider, LyricsViewMode::Selectable),
         )
     }

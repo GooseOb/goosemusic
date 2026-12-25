@@ -180,33 +180,29 @@ impl MusicPlayer {
         section_kind: ArtistSectionKind,
         provider: ProviderId,
     ) {
-        let name;
-        let served;
-        {
-            let ViewKind::Artist(entry) = &mut self.view_data_in_mut(pane).kind else {
-                return;
-            };
+        let slot = self.view_data_in_mut(pane);
+        let ViewKind::Artist(entry) = &mut slot.kind else {
+            return;
+        };
 
-            // Serve from the per-provider cache when this section's data was
-            // already fetched — no loading state, no request.
-            served = entry.page.serve_cached_section(section_kind, provider);
-            if served.is_none() {
-                entry.page.start_section_load(section_kind, provider);
-            }
-            name = entry.name.clone();
+        // Serve from the per-provider cache when this section's data was
+        // already fetched — no loading state, no request.
+        let served = entry.page.serve_cached_section(section_kind, provider);
+        if served.is_none() {
+            entry.page.start_section_load(section_kind, provider);
         }
+        let name = entry.name.clone();
         if let Some(content) = served {
             if let SectionContent::Tracks(tracks) = content {
                 // Popular tracks mirror into the view's track list so the
                 // usual interactions keep working on them.
-                let slot = self.view_data_in_mut(pane);
                 slot.set_tracks(tracks);
                 slot.selection.clear();
             }
             return;
         }
         if section_kind == ArtistSectionKind::Popular {
-            self.view_data_in_mut(pane).content = LoadState::Loading;
+            slot.content = LoadState::Loading;
         }
         // A fresh attempt must be allowed to toast its own failure.
         self.artist_error_dedup = None;
@@ -253,7 +249,8 @@ impl MusicPlayer {
                 return;
             }
         };
-        let ViewKind::Artist(entry) = &mut self.pane_mut(pane).history_entry_mut(idx).kind else {
+        let slot = self.pane_mut(pane).history_entry_mut(idx);
+        let ViewKind::Artist(entry) = &mut slot.kind else {
             return;
         };
         let artist_page = &mut entry.page;
@@ -276,7 +273,6 @@ impl MusicPlayer {
                         {
                             artist_page.section_mut(section_kind).state =
                                 LoadState::Ready(SectionContent::Tracks(tracks.clone()));
-                            let slot = self.pane_mut(pane).history_entry_mut(idx);
                             Self::install_popular_tracks(slot, tracks, provider);
                         }
                         data => {
@@ -306,15 +302,16 @@ impl MusicPlayer {
     ) {
         let reason = self.strings.error_reason(error).to_string();
         tracing::warn!("artist {kind:?} load failed: {}", error.detail);
-        let ViewKind::Artist(entry) = &mut self.pane_mut(pane).history_entry_mut(idx).kind else {
+        let slot = self.pane_mut(pane).history_entry_mut(idx);
+        let ViewKind::Artist(entry) = &mut slot.kind else {
             return;
         };
         let artist_page = &mut entry.page;
         artist_page.fail_section(provider, kind, &reason);
         let popular_failed = kind == ArtistDataKind::Popular
             && artist_page.section(ArtistSectionKind::Popular).provider == Some(provider);
-        if popular_failed && self.pane(pane).nav_history[idx].content.is_loading() {
-            self.pane_mut(pane).history_entry_mut(idx).content = LoadState::Failed(reason.clone());
+        if popular_failed && slot.content.is_loading() {
+            slot.content = LoadState::Failed(reason.clone());
         }
         let dedup = Some((rid, provider));
         if self.artist_error_dedup != dedup {

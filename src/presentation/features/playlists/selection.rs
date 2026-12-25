@@ -43,21 +43,25 @@ impl MusicPlayer {
                 });
             }
             ReorderTarget::Server(playlist) => {
-                let selection = std::mem::take(&mut self.view_data_in_mut(pane).selection);
-                let Some(tracks) = self.view_data_in_mut(pane).tracks_mut() else {
-                    self.view_data_in_mut(pane).selection = selection;
-                    return;
+                let (order, undo) = {
+                    let view = self.view_data_in_mut(pane);
+                    let selection = std::mem::take(&mut view.selection);
+                    let Some(tracks) = view.tracks_mut() else {
+                        view.selection = selection;
+                        return;
+                    };
+                    let undo = crate::presentation::model::ServerPlaylistUndo::Reordered {
+                        pane,
+                        tracks: tracks.clone(),
+                        selection: selection.clone(),
+                    };
+                    let new_positions =
+                        crate::util::reorder_tracks(tracks, drop_idx, indices, selection);
+                    let order = tracks.clone();
+                    view.selection = new_positions;
+                    (order, undo)
                 };
-                let undo = crate::presentation::model::ServerPlaylistUndo::Reordered {
-                    pane,
-                    tracks: tracks.clone(),
-                    selection: selection.clone(),
-                };
-                let new_positions =
-                    crate::util::reorder_tracks(tracks, drop_idx, indices, selection);
-                let order = tracks.clone();
                 self.reorder_server_playlist(playlist, order, undo);
-                self.view_data_in_mut(pane).selection = new_positions;
             }
         }
     }
@@ -144,30 +148,33 @@ impl MusicPlayer {
     }
 
     pub fn handle_delete_selected(&mut self) {
-        if self.view_data_mut().selection.is_empty() {
+        let view = self.view_data();
+        let indices: Vec<usize> = view.selection.clone();
+        if indices.is_empty() {
             return;
         }
-        let indices: Vec<usize> = self.view_data_mut().selection.clone();
-
-        let removable_playlist = match &self.view_data().kind {
+        let removable_playlist = match &view.kind {
             ViewKind::Playlist(_) => true,
             ViewKind::PlaylistView(r) => providers::capabilities(r.provider).server_playlists,
             _ => false,
         };
+        let is_trashbin = matches!(view.kind, ViewKind::Trashbin);
+        let download_keys: Option<Vec<String>> =
+            matches!(view.kind, ViewKind::Downloads).then(|| {
+                indices
+                    .iter()
+                    .filter_map(|&i| {
+                        view.tracks()
+                            .get(i)
+                            .map(crate::domain::library::Track::cache_key)
+                    })
+                    .collect()
+            });
         if removable_playlist {
             self.handle_remove_from_playlist_batch(self.session.focused, &indices);
-        } else if matches!(self.view_data().kind, ViewKind::Trashbin) {
+        } else if is_trashbin {
             self.handle_remove_from_trashbin(self.session.focused, &indices);
-        } else if let ViewKind::Downloads = &self.view_data().kind {
-            let keys: Vec<String> = indices
-                .iter()
-                .filter_map(|&i| {
-                    self.view_data()
-                        .tracks()
-                        .get(i)
-                        .map(crate::domain::library::Track::cache_key)
-                })
-                .collect();
+        } else if let Some(keys) = download_keys {
             let removed = self.remove_downloads(&keys);
             let tr = self.strings;
             self.notify((tr.removed_from)(removed, tr.downloads));

@@ -13,20 +13,21 @@ use crate::{
 };
 
 impl MusicPlayer {
-    pub fn run_search(&mut self, pane: PaneId) -> Task<Message> {
-        let query = self.pane(pane).search_query.clone();
-        let scope = self.pane(pane).search_scope;
-        let provider = self.pane(pane).search_provider;
+    pub fn run_search(&mut self, pane_id: PaneId) -> Task<Message> {
+        let pane = self.pane(pane_id);
+        let query = pane.search_query.clone();
+        let scope = pane.search_scope;
+        let provider = pane.search_provider;
 
         // Switch to Search view. `new_search()` returns an empty, loading
         // state; clear the search-history dropdown.
         // Push as a fresh history slot so the outgoing view survives for Back.
         let new_view = ViewData::new_search(query.clone(), provider, scope);
-        let nav_task = self.push_new_view(pane, new_view);
+        let nav_task = self.push_new_view(pane_id, new_view);
         let rid = self.request_ids.next();
-        self.view_data_in_mut(pane).request_id = rid;
-        self.sync_search_scope(pane);
-        self.pane_mut(pane).show_search_history = false;
+        self.view_data_in_mut(pane_id).request_id = rid;
+        self.sync_search_scope(pane_id);
+        self.close_search_history(pane_id);
         self.drag.clear_hovered_track();
 
         // A blank query is a browse (charts/trending), not a real search, so
@@ -83,15 +84,16 @@ impl MusicPlayer {
 
     pub fn handle_search_scope_changed(
         &mut self,
-        pane: PaneId,
+        pane_id: PaneId,
         scope: SearchScope,
     ) -> Task<Message> {
-        if scope != self.pane(pane).search_scope {
-            self.pane_mut(pane).search_scope = scope;
-            self.save_session();
-            return self.run_search(pane);
+        let pane = self.pane_mut(pane_id);
+        if scope == pane.search_scope {
+            return Task::none();
         }
-        Task::none()
+        pane.search_scope = scope;
+        self.save_session();
+        self.run_search(pane_id)
     }
 
     /// The localized name of a search scope. `&'static` (not tied to the
@@ -108,10 +110,13 @@ impl MusicPlayer {
 
     pub fn stage_search_provider(
         &mut self,
-        pane: PaneId,
+        pane_id: PaneId,
         provider: crate::domain::catalog::ProviderId,
     ) {
-        if provider == self.pane(pane).search_provider {
+        let pane = self.pane(pane_id);
+        let current_provider = pane.search_provider;
+        let current_scope = pane.search_scope;
+        if provider == current_provider {
             return;
         }
         if !providers::capabilities(provider).search {
@@ -122,15 +127,23 @@ impl MusicPlayer {
             ));
             return;
         }
-        self.pane_mut(pane).search_provider = provider;
-        if !provider
-            .supported_scopes()
-            .contains(&self.pane(pane).search_scope)
-        {
-            self.pane_mut(pane).search_scope = provider.supported_scopes()[0];
+        self.switch_search_provider(pane_id, provider, current_scope);
+        self.notify(self.strings.provider(provider));
+    }
+
+    fn switch_search_provider(
+        &mut self,
+        pane_id: PaneId,
+        provider: crate::domain::catalog::ProviderId,
+        current_scope: SearchScope,
+    ) {
+        let scopes = provider.supported_scopes();
+        let pane = self.pane_mut(pane_id);
+        pane.search_provider = provider;
+        if !scopes.contains(&current_scope) {
+            pane.search_scope = scopes[0];
         }
         self.save_session();
-        self.notify(self.strings.provider(provider));
     }
 
     pub fn cycle_search_provider(&mut self, pane: PaneId, dir: isize) {
@@ -144,59 +157,45 @@ impl MusicPlayer {
         self.stage_search_provider(pane, next);
     }
 
-    pub fn stage_search_scope(&mut self, pane: PaneId, scope: SearchScope) {
-        if scope == self.pane(pane).search_scope {
+    pub fn stage_search_scope(&mut self, pane_id: PaneId, scope: SearchScope) {
+        let pane = self.pane_mut(pane_id);
+        if scope == pane.search_scope || !pane.search_provider.supported_scopes().contains(&scope) {
             return;
         }
-        if !self
-            .pane(pane)
-            .search_provider
-            .supported_scopes()
-            .contains(&scope)
-        {
-            return;
-        }
-        self.pane_mut(pane).search_scope = scope;
+        pane.search_scope = scope;
         self.save_session();
         self.notify(self.scope_name(scope));
     }
 
-    pub fn cycle_search_scope(&mut self, pane: PaneId, dir: isize) {
-        let provider = self.pane(pane).search_provider;
+    pub fn cycle_search_scope(&mut self, pane_id: PaneId, dir: isize) {
+        let pane = self.pane(pane_id);
+        let provider = pane.search_provider;
         let scopes = provider.supported_scopes();
         let cur = scopes
             .iter()
-            .position(|&s| s == self.pane(pane).search_scope)
+            .position(|&s| s == pane.search_scope)
             .unwrap_or(0)
             .cast_signed();
         let next = scopes[((cur + dir).rem_euclid(scopes.len().cast_signed())) as usize];
-        self.stage_search_scope(pane, next);
+        self.stage_search_scope(pane_id, next);
     }
 
     pub fn handle_search_provider_changed(
         &mut self,
-        pane: PaneId,
+        pane_id: PaneId,
         provider: crate::domain::catalog::ProviderId,
     ) -> Task<Message> {
-        if provider != self.pane(pane).search_provider {
-            self.pane_mut(pane).search_provider = provider;
-            // Clamp the scope to one the new provider supports.
-            if !provider
-                .supported_scopes()
-                .contains(&self.pane(pane).search_scope)
-            {
-                self.pane_mut(pane).search_scope = provider.supported_scopes()[0];
-            }
-            self.save_session();
-            return self.run_search(pane);
+        let pane = self.pane(pane_id);
+        let current_provider = pane.search_provider;
+        let current_scope = pane.search_scope;
+        if provider == current_provider {
+            return Task::none();
         }
-        Task::none()
+        self.switch_search_provider(pane_id, provider, current_scope);
+        self.run_search(pane_id)
     }
 
     pub fn handle_search_load_more(&mut self, pane: PaneId) {
-        if !matches!(self.view_data_in(pane).kind, ViewKind::Search(_)) {
-            return;
-        }
         let vd = self.view_data_in(pane);
         let ViewKind::Search(search) = &vd.kind else {
             return;
@@ -243,19 +242,14 @@ impl MusicPlayer {
     }
 
     pub fn handle_search_history_select(&mut self, pos: ListPos) -> Task<Message> {
-        let query = self
-            .pane(pos.pane)
-            .last_filtered_history
-            .get(pos.index)
-            .cloned();
-        if let Some(query) = query {
-            self.pane_mut(pos.pane).search_query = query;
-            self.pane_mut(pos.pane).show_search_history = false;
-            self.drag.clear_hovered_search_history();
-            self.run_search(pos.pane)
-        } else {
-            Task::none()
-        }
+        let pane = self.pane_mut(pos.pane);
+        let Some(query) = pane.last_filtered_history.get(pos.index).cloned() else {
+            return Task::none();
+        };
+        pane.search_query = query;
+        pane.show_search_history = false;
+        self.drag.clear_hovered_search_history();
+        self.run_search(pos.pane)
     }
 
     pub fn handle_delete_search_history(&mut self, pos: ListPos) {
@@ -288,6 +282,10 @@ impl MusicPlayer {
         CaptureSearchHistoryRows::new(pane).into()
     }
 
+    pub(crate) fn close_search_history(&mut self, pane: PaneId) -> bool {
+        std::mem::replace(&mut self.pane_mut(pane).show_search_history, false)
+    }
+
     /// A search input was clicked (reported by the input's own wrapper, so no
     /// cursor hit-testing is needed). Focuses the pane, closes other histories,
     /// and opens this one. Sets `suppress_history_close` so the press-less
@@ -296,8 +294,8 @@ impl MusicPlayer {
         self.session.focused = pane;
         self.drag.stop();
         for other in self.pane_ids() {
-            if other != pane && self.pane(other).show_search_history {
-                self.pane_mut(other).show_search_history = false;
+            if other != pane {
+                self.close_search_history(other);
             }
         }
         self.suppress_history_close = true;

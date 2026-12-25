@@ -37,12 +37,11 @@ impl crate::presentation::model::MusicPlayer {
     /// empty (or shorter) when last captured could look empty until an
     /// unrelated capture happened.
     pub fn update(&mut self, message: Message) -> Task<Message> {
-        let task = self.handle_message(message);
+        let mut task = self.handle_message(message);
         if self.rendered_shape_changed() {
-            task.chain(self.capture_bounds_task())
-        } else {
-            task
+            task = task.chain(self.capture_bounds_task());
         }
+        task
     }
 
     /// The row counts of every list `view` virtualizes from captured geometry:
@@ -876,9 +875,10 @@ impl crate::presentation::model::MusicPlayer {
                 self.dialog = None;
                 // If the active source is no longer searchable (its tools were
                 // not installed), fall back to one that is.
-                for pane in self.pane_ids() {
-                    if !providers::capabilities(self.pane(pane).search_provider).search {
-                        self.pane_mut(pane).search_provider = providers::searchable()
+                for pane_id in self.pane_ids() {
+                    let pane = self.pane_mut(pane_id);
+                    if !providers::capabilities(pane.search_provider).search {
+                        pane.search_provider = providers::searchable()
                             .iter()
                             .copied()
                             .find(|p| providers::capabilities(*p).search)

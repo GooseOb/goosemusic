@@ -52,15 +52,19 @@ impl MusicPlayer {
         if pane == MANUAL_SEARCH_PANE_ID {
             return self.edit_manual().map_or(&[], EditManualSearch::tracks);
         }
-        let vd = self.view_data_in(pane);
-        match &vd.kind {
+        self.tracks_for_view(self.view_data_in(pane))
+    }
+
+    /// The tracks a view resolves to: store-backed views read their store.
+    pub(crate) fn tracks_for_view<'a>(&'a self, view: &'a ViewData) -> &'a [Track] {
+        match &view.kind {
             ViewKind::Playlist(entry) => self
                 .playlists
                 .playlists
                 .get(entry.index)
                 .map_or(&[], |p| &p.tracks),
             ViewKind::Trashbin => &self.trashbin.tracks,
-            _ => vd.tracks(),
+            _ => view.tracks(),
         }
     }
 

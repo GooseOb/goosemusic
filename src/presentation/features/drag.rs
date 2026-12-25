@@ -1,7 +1,6 @@
 use iced::widget::Id;
 
 use crate::{
-    domain::library::Track,
     infrastructure::{
         data::{
             library::{Card, LibraryItem},
@@ -35,9 +34,7 @@ impl MusicPlayer {
                 self.suppress_history_close = false;
             } else {
                 for pane in self.pane_ids_unsorted() {
-                    if self.pane(pane).show_search_history {
-                        self.pane_mut(pane).show_search_history = false;
-                    }
+                    self.close_search_history(pane);
                 }
             }
             self.drag.clear_hovered_search_history();
@@ -45,9 +42,7 @@ impl MusicPlayer {
             return Task::none();
         }
         for pane in self.pane_ids_unsorted() {
-            if self.pane(pane).show_search_history {
-                self.pane_mut(pane).show_search_history = false;
-            }
+            self.close_search_history(pane);
         }
         self.drag.clear_hovered_search_history();
 
@@ -424,25 +419,23 @@ impl MusicPlayer {
         indices: &[usize],
         drop_idx: usize,
     ) -> Task<Message> {
-        if let ViewKind::PlaylistView(reference) = &self.view_data_in(target_pane).kind {
+        let view = self.view_data_in(target_pane);
+        if let ViewKind::PlaylistView(reference) = &view.kind {
             if providers::capabilities(reference.provider).server_playlists {
                 let target = ServerPlaylistId {
                     provider: reference.provider,
                     id: reference.id.clone(),
                 };
-                let tracks: Vec<Track> = indices
-                    .iter()
-                    .filter_map(|&i| self.get_track_at(ListPos::new(i, source)))
-                    .collect();
+                let tracks = self.get_tracks_at(indices, source);
                 return self.insert_tracks_into_server_playlist(target, tracks, drop_idx);
             }
         }
-        let active = match &self.view_data_in(target_pane).kind {
+        let active = match &view.kind {
             ViewKind::Playlist(p) => Some(p.index),
             _ => None,
         };
         let Some(sp) = active else {
-            if !self.view_data_in(target_pane).is_search_like() {
+            if !view.is_search_like() {
                 self.notify(self.strings.select_playlist_drop);
             }
             return Task::none();
@@ -452,10 +445,7 @@ impl MusicPlayer {
         }
 
         let clamped = drop_idx.min(self.playlists.playlists[sp].tracks.len());
-        let tracks: Vec<Track> = indices
-            .iter()
-            .filter_map(|&i| self.get_track_at(ListPos::new(i, source)))
-            .collect();
+        let tracks = self.get_tracks_at(indices, source);
         let inserted = self.insert_local_playlist_tracks(sp, &tracks, clamped);
         self.save_session();
         if inserted > 0 {
@@ -718,7 +708,10 @@ fn nearest_row_index(rows: &[iced::Rectangle], cursor_y: f32) -> Option<usize> {
 mod tests {
     use super::*;
     use crate::{
-        domain::catalog::{ProviderId, SearchScope},
+        domain::{
+            catalog::{ProviderId, SearchScope},
+            library::Track,
+        },
         infrastructure::data::config,
         presentation::model::view_data::ViewData,
     };
