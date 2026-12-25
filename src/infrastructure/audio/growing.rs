@@ -39,17 +39,18 @@ impl io::Read for GrowingMediaSource {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let start = std::time::Instant::now();
         loop {
+            let still_writing = self
+                .writer_alive
+                .as_ref()
+                .is_some_and(|w| w.load(Ordering::Acquire));
             match self.file.read(buf) {
                 Ok(0) => {
-                    let still_writing = self
-                        .writer_alive
-                        .as_ref()
-                        .is_some_and(|w| w.load(Ordering::Acquire));
                     if !still_writing || start.elapsed() > Duration::from_mins(10) {
                         return Ok(0);
                     }
-                    // Writer still has bytes coming; wait briefly and retry
-                    // rather than signalling premature EOF.
+                    // The writer may have produced the final bytes and cleared
+                    // the flag between the read and now; retry so EOF is only
+                    // reported by a read that started after observing it done.
                     thread::sleep(Duration::from_millis(15));
                 }
                 result => return result,
@@ -89,5 +90,92 @@ impl symphonia::core::io::MediaSource for GrowingMediaSource {
         } else {
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        fs::File,
+        io::{Read, Write},
+        sync::atomic::AtomicU64,
+    };
+
+    use super::*;
+
+    static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_path() -> std::path::PathBuf {
+        let n = NEXT_FILE.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir().join(format!("goosemusic-growing-{}-{n}", std::process::id()))
+    }
+
+    #[test]
+    fn read_waits_for_the_writer_and_returns_appended_bytes() {
+        let path = temp_path();
+        File::create(&path).unwrap();
+        let flag = Arc::new(AtomicBool::new(true));
+        let writer_path = path.clone();
+        let writer_flag = flag.clone();
+        let writer = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(40));
+            let mut file = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&writer_path)
+                .unwrap();
+            file.write_all(b"abc").unwrap();
+            writer_flag.store(false, Ordering::Release);
+        });
+        let mut source = GrowingMediaSource {
+            file: File::open(&path).unwrap(),
+            writer_alive: Some(flag),
+        };
+        let mut buf = [0u8; 8];
+
+        let n = source.read(&mut buf).unwrap();
+
+        assert_eq!(&buf[..n], b"abc");
+        writer.join().unwrap();
+        drop(source);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn clearing_the_writer_flag_unblocks_eof() {
+        let path = temp_path();
+        File::create(&path).unwrap();
+        let flag = Arc::new(AtomicBool::new(true));
+        let writer_flag = flag.clone();
+        let clearer = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(40));
+            writer_flag.store(false, Ordering::Release);
+        });
+        let mut source = GrowingMediaSource {
+            file: File::open(&path).unwrap(),
+            writer_alive: Some(flag),
+        };
+        let mut buf = [0u8; 8];
+
+        assert_eq!(source.read(&mut buf).unwrap(), 0);
+        clearer.join().unwrap();
+        drop(source);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn completed_source_reports_eof_without_blocking() {
+        let path = temp_path();
+        std::fs::write(&path, b"hello").unwrap();
+        let mut source = GrowingMediaSource {
+            file: File::open(&path).unwrap(),
+            writer_alive: None,
+        };
+        let mut buf = [0u8; 8];
+
+        assert_eq!(source.read(&mut buf).unwrap(), 5);
+        assert_eq!(&buf[..5], b"hello");
+        assert_eq!(source.read(&mut buf).unwrap(), 0);
+        drop(source);
+        let _ = std::fs::remove_file(path);
     }
 }

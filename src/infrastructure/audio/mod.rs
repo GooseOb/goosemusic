@@ -107,6 +107,10 @@ impl AudioPlayer {
             // cache file and blocks at EOF until this flips to `false`, then
             // treats EOF as genuine end-of-track.
             let mut writer_alive: Option<Arc<AtomicBool>> = None;
+            // Final result of the copy thread: `Some(Ok(()))` only when the
+            // whole body reached EOF and every write succeeded. Set before
+            // `writer_alive` flips, so reading it after that flip is reliable.
+            let mut writer_outcome: Option<CopyOutcome> = None;
             // The cache file rodio currently reads. For `StreamAndCache` this
             // is the persistent cache file (written directly from yt-dlp's
             // stdout by a copy thread, then decoded by symphonia); for
@@ -145,9 +149,13 @@ impl AudioPlayer {
                     }
                     ytdlp_stderr.take();
                     // yt-dlp's stdout is drained into the cache file by the copy
-                    // thread; killing yt-dlp ends that thread. Drop the
-                    // `writer_alive` flag so any in-flight reader stops blocking.
-                    writer_alive.take();
+                    // thread; killing yt-dlp ends that thread. The flag is shared
+                    // with that thread and the live source, so dropping our
+                    // handle alone leaves the reader blocked: clear it first.
+                    if let Some(flag) = writer_alive.take() {
+                        flag.store(false, Ordering::Release);
+                    }
+                    writer_outcome.take();
                     stream_active = false;
                     stream_allow_retry = false;
                     stream_retried = false;
@@ -203,7 +211,7 @@ impl AudioPlayer {
                             // offer a low-bitrate muxed MP4 here (e.g.
                             // `android` serving format 18 while defaults
                             // serve 140).
-                            let Some((child, alive_flag, stderr_buf)) =
+                            let Some((child, alive_flag, stderr_buf, outcome)) =
                                 spawn_stream_to_cache(&url, &cache_path, None)
                             else {
                                 continue;
@@ -212,6 +220,7 @@ impl AudioPlayer {
                             ytdlp = Some(child);
                             ytdlp_stderr = Some(stderr_buf);
                             writer_alive = Some(alive_flag);
+                            writer_outcome = Some(outcome);
                             playback_file = Some(cache_path);
                             stream_allow_retry =
                                 crate::infrastructure::providers::ytdlp::is_youtube_url(&url);
@@ -240,13 +249,15 @@ impl AudioPlayer {
                                 duration
                             );
 
-                            let Some(alive_flag) = spawn_http_stream_to_cache(&url, &cache_path)
+                            let Some((alive_flag, outcome)) =
+                                spawn_http_stream_to_cache(&url, &cache_path)
                             else {
                                 continue;
                             };
 
                             ytdlp = None;
                             writer_alive = Some(alive_flag);
+                            writer_outcome = Some(outcome);
                             playback_file = Some(cache_path);
                             stream_url = Some(url);
                             expected_duration = duration;
@@ -350,20 +361,20 @@ impl AudioPlayer {
                 if stream_active {
                     // `ytdlp` is `None` for the direct-HTTP path (StreamHttp),
                     // so treat a missing child process as already finished.
-                    let child_done = ytdlp
-                        .as_mut()
-                        .is_none_or(|p| p.try_wait().ok().flatten().is_some());
+                    let child_exit = ytdlp.as_mut().and_then(|p| p.try_wait().ok().flatten());
+                    let child_done = ytdlp.is_none() || child_exit.is_some();
                     let copy_done = writer_alive
                         .as_ref()
                         .is_none_or(|w| !w.load(Ordering::Acquire));
 
                     if child_done && copy_done {
-                        let mut download_ok = true;
-                        if let Some(exit) = ytdlp.as_mut().and_then(|p| p.try_wait().ok().flatten())
-                        {
+                        let copy_result = writer_outcome
+                            .as_ref()
+                            .and_then(|o| o.lock().ok().and_then(|guard| guard.clone()));
+                        let mut failure = None;
+                        if let Some(exit) = child_exit {
                             if !exit.success() {
-                                download_ok = false;
-                                let error_msg =
+                                failure = Some(
                                     ytdlp_stderr
                                         .as_ref()
                                         .map(|buf| {
@@ -377,68 +388,80 @@ impl AudioPlayer {
                                         .filter(|s| !s.is_empty())
                                         .unwrap_or_else(|| {
                                             format!("yt-dlp exited with error ({exit})")
-                                        });
-                                let client_failure =
-                                    crate::infrastructure::providers::ytdlp::is_client_failure(
-                                        &error_msg,
-                                    );
-                                let retry = stream_allow_retry
-                                    && stream_url.as_deref().is_some_and(
-                                        crate::infrastructure::providers::ytdlp::is_youtube_url,
-                                    )
-                                    && client_failure;
-                                stream_allow_retry = false;
-                                if client_failure {
-                                    crate::infrastructure::providers::ytdlp::forget_client();
-                                }
-                                if retry {
-                                    if let (Some(url), Some(path)) =
-                                        (stream_url.clone(), playback_file.clone())
-                                    {
-                                        let (winner, _) =
-                                            crate::infrastructure::providers::ytdlp::resolve_player_client(
-                                                &url,
-                                                crate::infrastructure::providers::ytdlp::STREAM_FORMAT,
-                                                &|event| {
-                                                    set_client_event(&state_clone, event);
-                                                    on_change();
-                                                },
-                                            );
-                                        // Drop the partial output and truncate
-                                        // the cache file so the retry starts
-                                        // clean; decoding restarts below once
-                                        // enough of the new stream has landed.
-                                        let _ = std::fs::File::create(&path);
-                                        output = None;
-                                        if let Ok(mut st) = state_clone.lock() {
-                                            st.has_output = false;
-                                            st.is_playing = false;
-                                            st.progress = 0.0;
-                                        }
-                                        if let Some((child, alive, stderr_buf)) =
-                                            spawn_stream_to_cache(&url, &path, winner.as_deref())
-                                        {
-                                            ytdlp = Some(child);
-                                            ytdlp_stderr = Some(stderr_buf);
-                                            writer_alive = Some(alive);
-                                            stream_retried = true;
-                                            continue;
-                                        }
-                                    }
-                                }
-                                if let Ok(mut st) = state_clone.lock() {
-                                    if stream_retried
-                                        && crate::infrastructure::providers::ytdlp::is_outdated_failure(&error_msg)
-                                    {
-                                        st.outdated_hint = true;
-                                    }
-                                    st.error = Some(error_msg);
-                                }
-                                on_change();
+                                        }),
+                                );
                             }
+                        }
+                        if let Some(Err(e)) = copy_result {
+                            let _ = failure.get_or_insert(e);
+                        }
+                        let download_ok = failure.is_none();
+
+                        if let Some(error_msg) = failure {
+                            let client_failure =
+                                crate::infrastructure::providers::ytdlp::is_client_failure(
+                                    &error_msg,
+                                );
+                            let retry = stream_allow_retry
+                                && stream_url.as_deref().is_some_and(
+                                    crate::infrastructure::providers::ytdlp::is_youtube_url,
+                                )
+                                && client_failure;
+                            stream_allow_retry = false;
+                            if client_failure {
+                                crate::infrastructure::providers::ytdlp::forget_client();
+                            }
+                            if retry {
+                                if let (Some(url), Some(path)) =
+                                    (stream_url.clone(), playback_file.clone())
+                                {
+                                    let (winner, _) =
+                                        crate::infrastructure::providers::ytdlp::resolve_player_client(
+                                            &url,
+                                            crate::infrastructure::providers::ytdlp::STREAM_FORMAT,
+                                            &|event| {
+                                                set_client_event(&state_clone, event);
+                                                on_change();
+                                            },
+                                        );
+                                    // Drop the partial output and truncate
+                                    // the cache file so the retry starts
+                                    // clean; decoding restarts below once
+                                    // enough of the new stream has landed.
+                                    let _ = std::fs::File::create(&path);
+                                    output = None;
+                                    if let Ok(mut st) = state_clone.lock() {
+                                        st.has_output = false;
+                                        st.is_playing = false;
+                                        st.progress = 0.0;
+                                    }
+                                    if let Some((child, alive, stderr_buf, outcome)) =
+                                        spawn_stream_to_cache(&url, &path, winner.as_deref())
+                                    {
+                                        ytdlp = Some(child);
+                                        ytdlp_stderr = Some(stderr_buf);
+                                        writer_alive = Some(alive);
+                                        writer_outcome = Some(outcome);
+                                        stream_retried = true;
+                                        continue;
+                                    }
+                                }
+                            }
+                            if let Ok(mut st) = state_clone.lock() {
+                                if stream_retried
+                                    && crate::infrastructure::providers::ytdlp::is_outdated_failure(
+                                        &error_msg,
+                                    )
+                                {
+                                    st.outdated_hint = true;
+                                }
+                                st.error = Some(error_msg);
+                            }
+                            on_change();
                         }
                         ytdlp.take();
                         writer_alive.take();
+                        writer_outcome.take();
                         // Download complete: register the cache and end the
                         // streaming state. Playback (already started above)
                         // continues independently of `stream_active`.
@@ -466,8 +489,12 @@ impl AudioPlayer {
                             }
                         }
                         if let Ok(mut st) = state_clone.lock() {
-                            st.cache_ready = true;
+                            st.cache_ready = download_ok;
                         }
+                        // The stream is over (completed or failed), so a
+                        // later request for the same URL must be accepted.
+                        stream_url = None;
+                        playback_file = None;
                         on_change();
                     }
                 }
@@ -759,21 +786,32 @@ fn set_client_event(state: &Arc<Mutex<PlayerState>>, event: ClientEvent) {
     }
 }
 
-fn copy_loop(reader: &mut (dyn Read + '_), file: &mut std::fs::File, label: &str) {
+fn copy_loop(
+    reader: &mut (dyn Read + '_),
+    file: &mut std::fs::File,
+    label: &str,
+) -> Result<u64, String> {
+    let mut written = 0u64;
     let mut buf = [0u8; 8192];
     loop {
         match reader.read(&mut buf) {
-            Ok(0) => break,
+            Ok(0) => return Ok(written),
             Ok(n) => {
-                if file.write_all(&buf[..n]).is_err() {
-                    break;
-                }
+                file.write_all(&buf[..n])
+                    .map_err(|e| format!("{label} write error: {e}"))?;
+                written += n as u64;
             }
-            Err(e) => {
-                warn!("{label} read error: {e}");
-                break;
-            }
+            Err(e) => return Err(format!("{label} read error: {e}")),
         }
+    }
+}
+
+fn publish_copy_result(outcome: &CopyOutcome, result: &Result<(), String>) {
+    if let Err(e) = result {
+        warn!("{e}");
+    }
+    if let Ok(mut slot) = outcome.lock() {
+        *slot = Some(result.clone());
     }
 }
 
@@ -781,23 +819,22 @@ fn copy_reader_to_file(
     mut reader: impl Read + Send + 'static,
     path: std::path::PathBuf,
     flag: Arc<AtomicBool>,
+    outcome: CopyOutcome,
     label: &'static str,
 ) {
     thread::spawn(move || {
-        let mut file = match std::fs::File::create(&path) {
-            Ok(f) => f,
-            Err(e) => {
-                warn!("Failed to create cache file: {e}");
-                flag.store(false, Ordering::Release);
-                return;
-            }
-        };
-        copy_loop(&mut reader, &mut file, label);
-        debug!(
-            "{label} copy thread done: {} ({} bytes)",
-            path.display(),
-            file.metadata().map_or(0, |m| m.len())
-        );
+        let result = (|| -> Result<(), String> {
+            let mut file = std::fs::File::create(&path)
+                .map_err(|e| format!("Failed to create cache file: {e}"))?;
+            copy_loop(&mut reader, &mut file, label)?;
+            debug!(
+                "{label} copy thread done: {} ({} bytes)",
+                path.display(),
+                file.metadata().map_or(0, |m| m.len())
+            );
+            Ok(())
+        })();
+        publish_copy_result(&outcome, &result);
         flag.store(false, Ordering::Release);
     });
 }
@@ -806,38 +843,59 @@ fn copy_reader_to_file(
 /// providers). The response body is
 /// written straight to the cache file; symphonia decodes the growing file
 /// during playback, so there is no transmux step.
-fn spawn_http_stream_to_cache(url: &str, cache_path: &std::path::Path) -> Option<Arc<AtomicBool>> {
+fn spawn_http_stream_to_cache(
+    url: &str,
+    cache_path: &std::path::Path,
+) -> Option<(Arc<AtomicBool>, CopyOutcome)> {
     let Ok(mut resp) = net::stream_agent().get(url).call() else {
         warn!("Failed to start HTTP stream: {url}");
         return None;
     };
 
+    let expected_len = resp
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
     let alive_flag = Arc::new(AtomicBool::new(true));
+    let outcome: CopyOutcome = Arc::new(Mutex::new(None));
     let path = cache_path.to_path_buf();
     let flag = alive_flag.clone();
+    let outcome_clone = outcome.clone();
     thread::spawn(move || {
-        let mut file = match std::fs::File::create(&path) {
-            Ok(f) => f,
-            Err(e) => {
-                warn!("Failed to create cache file: {e}");
-                flag.store(false, Ordering::Release);
-                return;
+        let result = (|| -> Result<(), String> {
+            let mut file = std::fs::File::create(&path)
+                .map_err(|e| format!("Failed to create cache file: {e}"))?;
+            let mut reader = resp.body_mut().as_reader();
+            let written = copy_loop(&mut reader, &mut file, "HTTP stream")?;
+            if let Some(expected) = expected_len {
+                if written != expected {
+                    return Err(format!(
+                        "HTTP stream truncated: {written} of {expected} bytes"
+                    ));
+                }
             }
-        };
-        let mut reader = resp.body_mut().as_reader();
-        copy_loop(&mut reader, &mut file, "HTTP stream");
-        debug!(
-            "HTTP stream copy thread done: {} ({} bytes)",
-            path.display(),
-            file.metadata().map_or(0, |m| m.len())
-        );
+            debug!(
+                "HTTP stream copy thread done: {} ({} bytes)",
+                path.display(),
+                file.metadata().map_or(0, |m| m.len())
+            );
+            Ok(())
+        })();
+        publish_copy_result(&outcome_clone, &result);
         flag.store(false, Ordering::Release);
     });
 
-    Some(alive_flag)
+    Some((alive_flag, outcome))
 }
 
-type StreamParts = (std::process::Child, Arc<AtomicBool>, Arc<Mutex<Vec<u8>>>);
+type CopyOutcome = Arc<Mutex<Option<Result<(), String>>>>;
+type StreamParts = (
+    std::process::Child,
+    Arc<AtomicBool>,
+    Arc<Mutex<Vec<u8>>>,
+    CopyOutcome,
+);
 
 /// Spawn `yt-dlp` streaming `url` to stdout plus a thread copying its
 /// stdout into `cache_path`, using `client` as the `youtube:player_client`
@@ -915,15 +973,54 @@ fn spawn_stream_to_cache(
     // cache file. symphonia decodes that growing file directly during
     // playback, so there is no transmux step — exactly one copy on disk.
     let alive_flag = Arc::new(AtomicBool::new(true));
+    let outcome: CopyOutcome = Arc::new(Mutex::new(None));
     let path = cache_path.to_path_buf();
-    copy_reader_to_file(stdout, path, alive_flag.clone(), "yt-dlp");
+    copy_reader_to_file(stdout, path, alive_flag.clone(), outcome.clone(), "yt-dlp");
 
-    Some((child, alive_flag, stderr_buf))
+    Some((child, alive_flag, stderr_buf, outcome))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicU64;
+
     use super::*;
+
+    static NEXT_TEST_FILE: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_test_path(label: &str) -> PathBuf {
+        let n = NEXT_TEST_FILE.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir().join(format!(
+            "goosemusic-audio-{label}-{}-{n}",
+            std::process::id()
+        ))
+    }
+
+    struct FailingReader;
+
+    impl Read for FailingReader {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("boom"))
+        }
+    }
+
+    #[test]
+    fn copy_loop_copies_all_bytes_and_propagates_read_errors() {
+        let path = temp_test_path("copy");
+        let mut file = std::fs::File::create(&path).unwrap();
+        let mut reader = std::io::Cursor::new(vec![1, 2, 3, 4, 5]);
+
+        assert_eq!(copy_loop(&mut reader, &mut file, "test").unwrap(), 5);
+        assert_eq!(std::fs::read(&path).unwrap(), [1, 2, 3, 4, 5]);
+        drop(file);
+
+        let mut file = std::fs::File::create(&path).unwrap();
+        let mut failing = FailingReader;
+        let err = copy_loop(&mut failing, &mut file, "test").unwrap_err();
+        assert!(err.contains("test read error"));
+        drop(file);
+        let _ = std::fs::remove_file(path);
+    }
 
     #[test]
     fn starting_a_track_switch_drops_the_previous_state() {

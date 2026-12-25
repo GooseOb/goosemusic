@@ -24,6 +24,7 @@ pub struct StreamCache {
     index_path: PathBuf,
     index: CacheIndex,
     current_total: u64,
+    protected_key: Option<String>,
 }
 
 fn now_secs() -> u64 {
@@ -136,6 +137,7 @@ impl StreamCache {
             index_path,
             index,
             current_total,
+            protected_key: None,
         };
         if index_migrated {
             this.save();
@@ -155,6 +157,16 @@ impl StreamCache {
 
     pub fn used_bytes(&self) -> u64 {
         self.current_total
+    }
+
+    /// Pin the entry currently fed to the audio decoder so eviction cannot
+    /// unlink it mid-playback. Callers clear it when playback moves on.
+    pub fn protect(&mut self, provider: ProviderId, id: &str) {
+        self.protected_key = Some(provider.cache_key(id));
+    }
+
+    pub fn clear_protection(&mut self) {
+        self.protected_key = None;
     }
 
     pub fn contains(&self, provider: ProviderId, id: &str) -> bool {
@@ -253,13 +265,25 @@ impl StreamCache {
             }
             return false;
         }
-        self.record_entry(key, size, now_secs());
-        self.evict();
+        if size > self.max_size_bytes {
+            let _ = std::fs::remove_file(&path);
+            if self.forget_entry(&key) {
+                self.save();
+            }
+            return false;
+        }
+        self.record_entry(key.clone(), size, now_secs());
+        self.evict_with_protected(Some(&key));
         self.save();
         true
     }
 
+    #[cfg(test)]
     fn evict(&mut self) {
+        self.evict_with_protected(None);
+    }
+
+    fn evict_with_protected(&mut self, extra_protected: Option<&str>) {
         if self.current_total <= self.max_size_bytes {
             return;
         }
@@ -269,11 +293,22 @@ impl StreamCache {
 
         let mut kept: HashMap<String, CacheEntry> = HashMap::new();
         for (key, entry) in sorted {
-            if self.current_total > self.max_size_bytes {
+            let protected = self.protected_key.as_deref() == Some(key.as_str())
+                || extra_protected == Some(key.as_str());
+            if self.current_total > self.max_size_bytes && !protected {
                 let (provider, id) = parse_key(&key);
                 let path = Self::path_for(provider, &id);
-                let _ = std::fs::remove_file(&path);
-                self.current_total = self.current_total.saturating_sub(entry.size_bytes);
+                match std::fs::remove_file(&path) {
+                    Ok(()) => {
+                        self.current_total = self.current_total.saturating_sub(entry.size_bytes);
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        self.current_total = self.current_total.saturating_sub(entry.size_bytes);
+                    }
+                    Err(_) => {
+                        kept.insert(key, entry);
+                    }
+                }
             } else {
                 kept.insert(key, entry);
             }
@@ -282,15 +317,47 @@ impl StreamCache {
     }
 
     fn save(&self) {
-        if let Ok(s) = serde_json::to_string_pretty(&self.index) {
-            let _ = std::fs::write(&self.index_path, s);
+        let Ok(s) = serde_json::to_string_pretty(&self.index) else {
+            return;
+        };
+        let tmp = self.index_path.with_extension("json.tmp");
+        if std::fs::write(&tmp, s).is_err() {
+            return;
+        }
+        if std::fs::rename(&tmp, &self.index_path).is_err() {
+            let _ = std::fs::remove_file(&tmp);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
     use super::*;
+
+    static TEST_ID: AtomicU64 = AtomicU64::new(0);
+
+    fn test_id(prefix: &str) -> String {
+        format!(
+            "{prefix}-{}-{}",
+            std::process::id(),
+            TEST_ID.fetch_add(1, Ordering::Relaxed)
+        )
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(test_id(name));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write_cache_file(provider: ProviderId, id: &str, size: usize) -> PathBuf {
+        let path = StreamCache::path_for(provider, id);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, vec![0u8; size]).unwrap();
+        path
+    }
 
     #[test]
     fn keys_round_trip_per_provider() {
@@ -401,6 +468,7 @@ mod tests {
             index_path: PathBuf::new(),
             index: CacheIndex::default(),
             current_total: 0,
+            protected_key: None,
         }
     }
 
@@ -448,5 +516,139 @@ mod tests {
         assert!(!cache.index.entries.contains_key(&stale));
         assert!(cache.index.entries.contains_key(&fresh));
         assert_eq!(cache.used_bytes(), 15_000);
+    }
+
+    #[test]
+    fn eviction_skips_the_protected_entry() {
+        let keep_id = test_id("keep");
+        let drop_id = test_id("drop");
+        let keep_path = write_cache_file(ProviderId::YouTube, &keep_id, 16);
+        let drop_path = write_cache_file(ProviderId::YouTube, &drop_id, 16);
+        let keep_key = ProviderId::YouTube.cache_key(&keep_id);
+        let drop_key = ProviderId::YouTube.cache_key(&drop_id);
+        let mut cache = empty_cache(100);
+
+        cache.record_entry(keep_key.clone(), 100, 1);
+        cache.record_entry(drop_key.clone(), 50, 2);
+        cache.protect(ProviderId::YouTube, &keep_id);
+        cache.evict();
+
+        assert!(keep_path.exists());
+        assert!(!drop_path.exists());
+        assert!(cache.index.entries.contains_key(&keep_key));
+        assert!(!cache.index.entries.contains_key(&drop_key));
+        assert_eq!(cache.used_bytes(), 100);
+        let _ = std::fs::remove_file(keep_path);
+        let _ = std::fs::remove_file(drop_path);
+    }
+
+    #[test]
+    fn eviction_forgets_missing_files() {
+        let id = test_id("missing");
+        let key = ProviderId::YouTube.cache_key(&id);
+        let _ = std::fs::remove_file(StreamCache::path_for(ProviderId::YouTube, &id));
+        let mut cache = empty_cache(5_000);
+        cache.record_entry(key.clone(), 10_000, 1);
+
+        cache.evict();
+
+        assert!(!cache.index.entries.contains_key(&key));
+        assert_eq!(cache.used_bytes(), 0);
+    }
+
+    #[test]
+    fn eviction_keeps_entries_whose_file_cannot_be_removed() {
+        let id = test_id("unremovable");
+        let path = StreamCache::path_for(ProviderId::YouTube, &id);
+        std::fs::create_dir_all(&path).unwrap();
+        let key = ProviderId::YouTube.cache_key(&id);
+        let mut cache = empty_cache(5_000);
+        cache.record_entry(key.clone(), 10_000, 1);
+
+        cache.evict();
+
+        assert!(cache.index.entries.contains_key(&key));
+        assert_eq!(cache.used_bytes(), 10_000);
+        let _ = std::fs::remove_dir_all(&path);
+    }
+
+    #[test]
+    fn oversized_insert_removes_the_file_and_index_entry() {
+        let dir = temp_dir("oversized");
+        let index_path = dir.join("cache_index.json");
+        let id = test_id("oversized");
+        let path = write_cache_file(ProviderId::YouTube, &id, 8192);
+        let key = ProviderId::YouTube.cache_key(&id);
+        let mut cache = StreamCache {
+            max_size_bytes: 4096,
+            index_path: index_path.clone(),
+            index: CacheIndex::default(),
+            current_total: 0,
+            protected_key: None,
+        };
+        cache.record_entry(key.clone(), 6000, 1);
+
+        assert!(!cache.insert(ProviderId::YouTube, &id));
+        assert!(!path.exists());
+        assert!(!cache.index.entries.contains_key(&key));
+        assert_eq!(cache.used_bytes(), 0);
+        let saved: CacheIndex =
+            serde_json::from_str(&std::fs::read_to_string(&index_path).unwrap()).unwrap();
+        assert!(saved.entries.is_empty());
+        assert!(!index_path.with_extension("json.tmp").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn insertion_protects_the_new_entry_from_immediate_eviction() {
+        let dir = temp_dir("insert");
+        let index_path = dir.join("cache_index.json");
+        let old_id = test_id("old");
+        let new_id = test_id("new");
+        let old_path = write_cache_file(ProviderId::YouTube, &old_id, 50_000);
+        let new_path = write_cache_file(ProviderId::YouTube, &new_id, 80_000);
+        let old_key = ProviderId::YouTube.cache_key(&old_id);
+        let new_key = ProviderId::YouTube.cache_key(&new_id);
+        let mut cache = StreamCache {
+            max_size_bytes: 100_000,
+            index_path: index_path.clone(),
+            index: CacheIndex::default(),
+            current_total: 0,
+            protected_key: None,
+        };
+        cache.record_entry(old_key.clone(), 50_000, 1);
+
+        assert!(cache.insert(ProviderId::YouTube, &new_id));
+        assert!(new_path.exists());
+        assert!(!old_path.exists());
+        assert!(cache.index.entries.contains_key(&new_key));
+        assert!(!cache.index.entries.contains_key(&old_key));
+        assert_eq!(cache.used_bytes(), 80_000);
+        let _ = std::fs::remove_file(new_path);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn save_replaces_the_index_atomically() {
+        let dir = temp_dir("atomic");
+        let index_path = dir.join("cache_index.json");
+        std::fs::write(&index_path, "stale").unwrap();
+        let key = ProviderId::YouTube.cache_key("atomic-entry");
+        let mut cache = StreamCache {
+            max_size_bytes: 100_000,
+            index_path: index_path.clone(),
+            index: CacheIndex::default(),
+            current_total: 0,
+            protected_key: None,
+        };
+        cache.record_entry(key.clone(), 123, 42);
+
+        cache.save();
+
+        let saved: CacheIndex =
+            serde_json::from_str(&std::fs::read_to_string(&index_path).unwrap()).unwrap();
+        assert_eq!(saved.entries[&key].size_bytes, 123);
+        assert!(!index_path.with_extension("json.tmp").exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

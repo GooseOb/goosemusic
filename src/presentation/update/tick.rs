@@ -123,6 +123,9 @@ impl MusicPlayer {
             return;
         };
         if !s.cache_ready {
+            if s.error.is_some() {
+                self.pending_cache_id = None;
+            }
             return;
         }
         if self.stream_cache.insert(pending.provider_id, &pending.id) {

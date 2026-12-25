@@ -296,6 +296,7 @@ impl MusicPlayer {
     }
 
     pub fn play_track_internal(&mut self, track: &Track, preferred: ProviderId) {
+        self.stream_cache.clear_protection();
         self.begin_listen(track);
         self.track_loading = true;
         self.progress = 0.0;
@@ -327,10 +328,14 @@ impl MusicPlayer {
                     // without yt-dlp, so try them before giving up.
                     let cached = track.providers.keys().find_map(|p| {
                         let id = track.provider_id(*p)?;
-                        (self.stream_cache.contains(*p, id)).then(|| StreamCache::path_for(*p, id))
+                        self.stream_cache
+                            .contains(*p, id)
+                            .then(|| (*p, id.to_string(), StreamCache::path_for(*p, id)))
                     });
-                    if let Some(path) = cached.filter(|p| p.exists()) {
+                    if let Some((provider, id, path)) = cached.filter(|(_, _, path)| path.exists())
+                    {
                         debug!("Playing cached copy (no yt-dlp needed): {}", path.display());
+                        self.stream_cache.protect(provider, &id);
                         self.audio
                             .play_cached(path.clone(), track.duration() as f32, gain);
                         self.pending_cache_id = None;
@@ -355,6 +360,7 @@ impl MusicPlayer {
                     if self.stream_cache.contains(provider, &id) {
                         let path = StreamCache::path_for(provider, &id);
                         debug!("Playing from cache: {}", path.display());
+                        self.stream_cache.protect(provider, &id);
                         self.audio
                             .play_cached(path.clone(), track.duration() as f32, gain);
                         self.pending_cache_id = None;
@@ -371,6 +377,7 @@ impl MusicPlayer {
                             crate::infrastructure::providers::display_name(provider),
                             cache_path.display()
                         );
+                        self.stream_cache.protect(provider, &id);
                         if provider.uses_ytdlp() {
                             self.audio.play_stream_cache(
                                 &url,
