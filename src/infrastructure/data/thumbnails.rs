@@ -1,10 +1,16 @@
-use std::{collections::HashMap, path::PathBuf};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use crate::{
     domain::{catalog::ProviderId, library::Track},
-    infrastructure::support::net,
+    infrastructure::support::{load_state::LoadState, net},
     util::file_segment,
 };
+
+const FAILURE_BACKOFF: Duration = Duration::from_mins(10);
 
 fn thumbnails_dir() -> PathBuf {
     super::cache_path("thumbnails")
@@ -124,9 +130,11 @@ pub fn download(provider: ProviderId, id: &str, url: &str) {
     }
 }
 
+type ThumbnailEntries = HashMap<ProviderId, HashMap<String, LoadState<PathBuf, Instant>>>;
+
 #[derive(Default)]
 pub struct ThumbnailIndex {
-    entries: HashMap<(ProviderId, String), Option<PathBuf>>,
+    entries: ThumbnailEntries,
     pending: Vec<(ProviderId, String, String)>,
 }
 
@@ -135,7 +143,7 @@ impl ThumbnailIndex {
     /// existing `.jpg` becomes an entry. Flat files at the cache root are
     /// removed (regenerable cache).
     pub fn load() -> Self {
-        let mut entries = HashMap::new();
+        let mut entries = ThumbnailEntries::new();
         let dir = thumbnails_dir();
         if let Ok(read) = std::fs::read_dir(&dir) {
             for entry in read.flatten() {
@@ -165,7 +173,10 @@ impl ThumbnailIndex {
                                 continue;
                             }
                             if let Some(id) = decode_segment(stem) {
-                                entries.insert((provider, id), Some(path));
+                                entries
+                                    .entry(provider)
+                                    .or_default()
+                                    .insert(id, LoadState::Ready(path));
                             }
                         }
                     }
@@ -174,25 +185,40 @@ impl ThumbnailIndex {
         }
         Self {
             entries,
-            pending: Vec::new(),
+            ..Self::default()
         }
     }
 
     pub fn get(&self, provider: ProviderId, id: &str) -> Option<&PathBuf> {
-        self.entries
-            .get(&(provider, id.to_string()))
-            .and_then(|p| p.as_ref())
+        match self.entries.get(&provider)?.get(id)? {
+            LoadState::Ready(path) => Some(path),
+            LoadState::Loading | LoadState::Failed(_) => None,
+        }
     }
 
     pub fn ensure(&mut self, provider: ProviderId, id: &str, url: &str) {
-        let key = (provider, id.to_string());
-        if let Some(Some(_)) = self.entries.get(&key) {
+        self.ensure_at(provider, id, url, Instant::now());
+    }
+
+    fn ensure_at(&mut self, provider: ProviderId, id: &str, url: &str, now: Instant) {
+        if url.is_empty() {
             return;
         }
-        if !url.is_empty() && !self.entries.contains_key(&key) {
-            self.entries.insert(key.clone(), None);
-            self.pending.push((key.0, key.1, url.to_string()));
+        match self.entries.get(&provider).and_then(|map| map.get(id)) {
+            Some(LoadState::Ready(_) | LoadState::Loading) => return,
+            Some(LoadState::Failed(failed_at))
+                if now.saturating_duration_since(*failed_at) < FAILURE_BACKOFF =>
+            {
+                return;
+            }
+            Some(LoadState::Failed(_)) | None => {}
         }
+        self.entries
+            .entry(provider)
+            .or_default()
+            .insert(id.to_string(), LoadState::Loading);
+        self.pending
+            .push((provider, id.to_string(), url.to_string()));
     }
 
     /// Queue each track's artwork for download. Tracks without an image URL
@@ -206,16 +232,32 @@ impl ThumbnailIndex {
     pub fn mark_downloaded(&mut self, provider: ProviderId, id: &str) {
         let path = thumbnail_path(provider, id);
         if path.exists() {
-            self.entries.insert((provider, id.to_string()), Some(path));
+            self.entries
+                .entry(provider)
+                .or_default()
+                .insert(id.to_string(), LoadState::Ready(path));
+            return;
+        }
+        if matches!(
+            self.entries.get(&provider).and_then(|map| map.get(id)),
+            Some(LoadState::Loading | LoadState::Ready(_))
+        ) {
+            self.mark_failed_at(provider, id, Instant::now());
+        }
+    }
+
+    fn mark_failed_at(&mut self, provider: ProviderId, id: &str, at: Instant) {
+        if let Some(entry) = self
+            .entries
+            .get_mut(&provider)
+            .and_then(|map| map.get_mut(id))
+        {
+            *entry = LoadState::Failed(at);
         }
     }
 
     pub fn drain_pending(&mut self) -> Option<Vec<(ProviderId, String, String)>> {
-        if self.pending.is_empty() {
-            None
-        } else {
-            Some(std::mem::take(&mut self.pending))
-        }
+        (!self.pending.is_empty()).then(|| std::mem::take(&mut self.pending))
     }
 }
 
@@ -250,5 +292,50 @@ mod tests {
         assert_eq!(ext_for_bytes(b"RIFF\x00\x00\x00\x00WEBPVP8 "), Some("webp"));
         assert_eq!(ext_for_bytes(b"<html>nope</html>"), None);
         assert_eq!(ext_for_bytes(&[]), None);
+    }
+
+    #[test]
+    fn provider_namespaced_lookup() {
+        let mut index = ThumbnailIndex::default();
+        let youtube_path = PathBuf::from("youtube.jpg");
+        let soundcloud_path = PathBuf::from("soundcloud.jpg");
+        index
+            .entries
+            .entry(ProviderId::YouTube)
+            .or_default()
+            .insert("same".into(), LoadState::Ready(youtube_path.clone()));
+        index
+            .entries
+            .entry(ProviderId::SoundCloud)
+            .or_default()
+            .insert("same".into(), LoadState::Ready(soundcloud_path.clone()));
+        assert_eq!(index.get(ProviderId::YouTube, "same"), Some(&youtube_path));
+        assert_eq!(
+            index.get(ProviderId::SoundCloud, "same"),
+            Some(&soundcloud_path)
+        );
+        assert_eq!(index.get(ProviderId::Bandcamp, "same"), None);
+    }
+
+    #[test]
+    fn failed_download_is_backed_off_then_retried() {
+        let mut index = ThumbnailIndex::default();
+        let provider = ProviderId::YouTube;
+        let id = "failed-thumbnail-backoff";
+        let url = "https://example.invalid/x.jpg";
+        index.ensure(provider, id, url);
+        assert_eq!(index.drain_pending().map(|v| v.len()), Some(1));
+        let failed_at = Instant::now();
+        index.mark_failed_at(provider, id, failed_at);
+        assert!(index.get(provider, id).is_none());
+        index.ensure_at(provider, id, url, failed_at);
+        assert!(index.drain_pending().is_none());
+        let before_expiry = (failed_at + FAILURE_BACKOFF)
+            .checked_sub(Duration::from_secs(1))
+            .expect("instant subtraction");
+        index.ensure_at(provider, id, url, before_expiry);
+        assert!(index.drain_pending().is_none());
+        index.ensure_at(provider, id, url, failed_at + FAILURE_BACKOFF);
+        assert_eq!(index.drain_pending().map(|v| v.len()), Some(1));
     }
 }
