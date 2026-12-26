@@ -58,7 +58,13 @@ pub fn inner_row_layout<'a>(
     dir.row([leading, thumbnail, title.into(), trailing].into_iter())
         .spacing(theme::SPACING_SM)
         .align_y(alignment::Vertical::Center)
-        .padding([theme::SPACING_XS, theme::SPACING_SM])
+        // for scrollbar
+        .padding(iced::Padding {
+            top: theme::SPACING_XS,
+            right: theme::SPACING_XL,
+            bottom: theme::SPACING_XS,
+            left: theme::SPACING_SM,
+        })
 }
 
 /// Wraps row content in a container with an optional fixed height and

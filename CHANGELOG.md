@@ -10,6 +10,14 @@ auto-generated compare link below it.
 
 ## [Unreleased]
 
+### Fixed
+
+- Padding respecting scrollbar in card lists.
+
+### Changed
+
+- thinner scrollbar in sidebar lists.
+
 ## [1.9.2] - 2026-12-26
 
 ### Added

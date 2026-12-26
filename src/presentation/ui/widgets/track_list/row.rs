@@ -245,10 +245,4 @@ fn track_row_layout_inner<'a>(
             .align_y(alignment::Vertical::Center)
             .into(),
     )
-    .padding(iced::Padding {
-        top: theme::SPACING_XS,
-        right: theme::SPACING_XL,
-        bottom: theme::SPACING_XS,
-        left: theme::SPACING_SM,
-    })
 }

@@ -30,6 +30,14 @@ use crate::presentation::{
     },
 };
 
+fn thin_scrollbar() -> scrollable::Direction {
+    scrollable::Direction::Vertical(
+        scrollable::Scrollbar::new()
+            .width(theme::SPACING_2XS)
+            .scroller_width(theme::SPACING_2XS),
+    )
+}
+
 fn shared_row<'a>(
     dir: crate::presentation::i18n::Direction,
     children: impl DoubleEndedIterator<Item = Element<'a, Message, AppTheme>>,
@@ -151,6 +159,7 @@ pub(crate) fn view_sidebar(player: &MusicPlayer) -> Element<'_, Message, AppThem
         library_collapsed(dir, tr.nothing_saved_yet)
     } else if player.session.library_expanded {
         scrollable(Column::with_children(library_items).spacing(theme::SPACING_XS))
+            .direction(thin_scrollbar())
             .id(LIBRARY_LIST_ID)
             // Keep the captured offset fresh so a row's card menu anchors at
             // the cursor rather than at the unscrolled position.
@@ -245,6 +254,7 @@ pub(crate) fn view_sidebar(player: &MusicPlayer) -> Element<'_, Message, AppThem
             Column::with_children([
                 widget::rule::horizontal(1).into(),
                 scrollable(Column::with_children(server_playlist_rows).spacing(theme::SPACING_XS))
+                    .direction(thin_scrollbar())
                     .id(SIDEBAR_SERVER_PLAYLISTS_LIST_ID)
                     // Keep the captured offset fresh: row hit-testing and drop
                     // targets are resolved against it, so a stale offset would
@@ -270,6 +280,7 @@ pub(crate) fn view_sidebar(player: &MusicPlayer) -> Element<'_, Message, AppThem
             widget::rule::horizontal(1).into(),
             create_row.into(),
             scrollable(Column::with_children(playlist_items).spacing(theme::SPACING_XS))
+                .direction(thin_scrollbar())
                 .id(SIDEBAR_LIST_ID)
                 .on_scroll(|vp| scrolled(ScrollTarget::Sidebar, vp.absolute_offset()))
                 .height(Length::FillPortion(2))
