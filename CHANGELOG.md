@@ -10,9 +10,12 @@ auto-generated compare link below it.
 
 ## [Unreleased]
 
+## [1.9.3] - 2026-12-26
+
 ### Added
 
 - Keyboard navigation in card lists (in search results).
+- Tooltip for truncated text in the keyboard-hovered list row.
 
 ### Fixed
 
@@ -414,7 +417,8 @@ Plain lyrics are now displayed correctly when synced lyrics are not available.
 - Clearing non-main list selection on navigation.
 - Selection ordering; Ctrl+C / Ctrl+V now respect the hovered list.
 
-[Unreleased]: https://github.com/GooseOb/music_plr/compare/v1.9.2...HEAD
+[Unreleased]: https://github.com/GooseOb/music_plr/compare/v1.9.3...HEAD
+[1.9.3]: https://github.com/GooseOb/music_plr/compare/v1.9.2...v1.9.3
 [1.9.2]: https://github.com/GooseOb/music_plr/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/GooseOb/music_plr/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/GooseOb/music_plr/compare/v1.8.3...v1.9.0

@@ -34,6 +34,7 @@ pub fn inner_row_layout<'a>(
     leading: Element<'a, Message, AppTheme>,
     thumbnail: Element<'a, Message, AppTheme>,
     title: &'a str,
+    show_tooltip: bool,
     subtitle: Option<Element<'a, Message, AppTheme>>,
     trailing: Element<'a, Message, AppTheme>,
 ) -> Row<'a, Message, AppTheme> {
@@ -44,6 +45,7 @@ pub fn inner_row_layout<'a>(
                 TruncatedText::new(title)
                     .size(theme::TEXT_SIZE_MD)
                     .align_x(align)
+                    .force_tooltip(show_tooltip)
                     .into(),
             )
             .chain(subtitle),

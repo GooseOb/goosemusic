@@ -233,12 +233,14 @@ fn track_row_layout_inner<'a>(
         ]);
 
     let artist_subtitle = subtitle_artists(pane, track, player.strings.direction);
+    let show_tooltip = player.drag.is_keyboard_hovered(&HoverTarget::Track(pos));
 
     inner_row_layout(
         dir,
         leading,
         thumbnail(theme::THUMBNAIL_SIZE, thumb),
         &track.title,
+        show_tooltip,
         artist_subtitle,
         dir.row(trailing_children)
             .spacing(theme::SPACING_SM)

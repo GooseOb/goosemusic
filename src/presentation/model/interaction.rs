@@ -719,6 +719,10 @@ impl DragState {
         self.hover_guard_until = Some(Instant::now() + KEYBOARD_HOVER_GRACE);
     }
 
+    pub fn is_keyboard_hovered(&self, target: &HoverTarget) -> bool {
+        self.is_hover_controlled && self.hovered.as_ref() == Some(target)
+    }
+
     pub fn claim_mouse(&mut self) {
         self.is_hover_controlled = false;
         self.hover_guard_until = None;

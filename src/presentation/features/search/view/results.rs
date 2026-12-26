@@ -113,14 +113,26 @@ fn card_row<'a>(
     let toggle = toggle_bookmark_button(saved)
         .on_press(Message::ToggleLibrarySave(item.clone()))
         .into();
+    let pos = ListPos::new(index, pane);
+    let is_hovered = player.drag.hovered_search_card() == Some(pos);
+    let show_tooltip = player
+        .drag
+        .is_keyboard_hovered(&HoverTarget::SearchCard(pos));
     let subtitle_el = TruncatedText::new(subtitle)
         .size(theme::TEXT_SIZE_SM)
         .style(fg_secondary())
         .align_x(dir.align())
+        .force_tooltip(show_tooltip)
         .into();
-    let main = inner_row_layout(dir, leading, thumb, title, Some(subtitle_el), toggle);
-    let pos = ListPos::new(index, pane);
-    let is_hovered = player.drag.hovered_search_card() == Some(pos);
+    let main = inner_row_layout(
+        dir,
+        leading,
+        thumb,
+        title,
+        show_tooltip,
+        Some(subtitle_el),
+        toggle,
+    );
     let is_dragging_this = matches!(
         player.drag.pressed,
         Some(PressedDrag { what: Pressed::Card(ref c, _), .. }) if c == item

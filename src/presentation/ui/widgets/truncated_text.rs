@@ -32,6 +32,7 @@ pub struct TruncatedText<'a> {
     size: Option<Pixels>,
     align_x: text::Alignment,
     class: Box<dyn Fn(&AppTheme) -> TextStyle + 'a>,
+    force_tooltip: bool,
 }
 
 impl<'a> TruncatedText<'a> {
@@ -41,6 +42,7 @@ impl<'a> TruncatedText<'a> {
             size: None,
             align_x: text::Alignment::Default,
             class: Box::new(|_| TextStyle::default()),
+            force_tooltip: false,
         }
     }
 
@@ -56,6 +58,11 @@ impl<'a> TruncatedText<'a> {
 
     pub fn style(mut self, style: impl Fn(&AppTheme) -> TextStyle + 'a) -> Self {
         self.class = Box::new(style);
+        self
+    }
+
+    pub fn force_tooltip(mut self, force: bool) -> Self {
+        self.force_tooltip = force;
         self
     }
 }
@@ -276,7 +283,10 @@ impl Widget<Message, AppTheme, iced::Renderer> for TruncatedText<'_> {
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, AppTheme, iced::Renderer>> {
         let state = tree.state.downcast_mut::<State>();
-        if !state.pointer_over || !state.truncated || self.content.is_empty() {
+        if !(state.pointer_over || self.force_tooltip)
+            || !state.truncated
+            || self.content.is_empty()
+        {
             return None;
         }
 

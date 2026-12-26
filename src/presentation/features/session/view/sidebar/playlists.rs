@@ -61,7 +61,12 @@ pub(super) fn playlist_row<'a>(
     };
     let name = TruncatedText::new(name)
         .style(fg_tab(interacting))
-        .align_x(dir.align());
+        .align_x(dir.align())
+        .force_tooltip(
+            player
+                .drag
+                .is_keyboard_hovered(&HoverTarget::Playlist(index)),
+        );
     MouseArea::new(shared_row(
         player.strings.direction,
         [
@@ -126,7 +131,12 @@ pub(super) fn server_playlist_row<'a>(
 
     let name = TruncatedText::new(&entry.name)
         .style(fg_tab(interacting))
-        .align_x(dir.align());
+        .align_x(dir.align())
+        .force_tooltip(
+            player
+                .drag
+                .is_keyboard_hovered(&HoverTarget::ServerPlaylist(target.clone())),
+        );
 
     MouseArea::new(shared_row(
         dir,
