@@ -45,18 +45,28 @@ impl crate::presentation::model::MusicPlayer {
     }
 
     /// The row counts of every list `view` virtualizes from captured geometry:
-    /// each pane's track list (skipping panes showing lyrics, which render no
-    /// list), the queue panel's active tab, and the Edit popup's manual search.
-    /// The queue's own scrollable holds "up next", so its now-playing row does
+    /// each pane's track list and search card list (skipping panes showing
+    /// lyrics, which render no list), the queue panel's active tab, and the
+    /// Edit popup's manual search. Search card lists count too: their
+    /// captured bounds drive keyboard paging/scrolling, and a card tab has no
+    /// tracks, so without them its shape never changes when results land and
+    /// capture would wait for an unrelated trigger (e.g. a resize). The
+    /// queue's own scrollable holds "up next", so its now-playing row does
     /// not count.
-    fn list_shape(&self) -> SmallVec<[(PaneId, usize); 8]> {
-        let mut shape: SmallVec<[(PaneId, usize); 8]> = self
+    fn list_shape(&self) -> SmallVec<[(PaneId, bool, usize); 8]> {
+        let mut shape: SmallVec<[(PaneId, bool, usize); 8]> = self
             .session
             .panes
             .iter()
             .filter(|(_, pane)| !matches!(pane.view_data().kind, ViewKind::Lyrics(_)))
-            .map(|(&pane, _)| (pane, self.track_count_in(pane)))
-            .filter(|(_, count)| *count > 0)
+            .flat_map(|(&pane, _)| {
+                [
+                    (pane, false, self.track_count_in(pane)),
+                    (pane, true, self.search_cards_in(pane).len()),
+                ]
+                .into_iter()
+                .filter(|(_, _, count)| *count > 0)
+            })
             .collect();
         if self.session.show_queue {
             let (pane, count) = match self.session.queue.queue_tab {
@@ -69,13 +79,13 @@ impl crate::presentation::model::MusicPlayer {
                 }
             };
             if count > 0 {
-                shape.push((pane, count));
+                shape.push((pane, false, count));
             }
         }
         if let Some(manual) = self.edit_manual() {
             let count = manual.tracks().len();
             if count > 0 {
-                shape.push((MANUAL_SEARCH_PANE_ID, count));
+                shape.push((MANUAL_SEARCH_PANE_ID, false, count));
             }
         }
         shape.sort_unstable();
@@ -958,6 +968,50 @@ mod tests {
     }
 
     #[test]
+    fn a_search_card_list_gaining_rows_asks_for_one_capture() {
+        use crate::{
+            domain::catalog::{CardData, SearchScope},
+            infrastructure::{data::library::LibraryKind, providers::SearchTab},
+            presentation::model::ViewKind,
+        };
+
+        fn card(id: usize) -> CardData {
+            CardData::new(
+                LibraryKind::Album,
+                ProviderId::YouTube,
+                id.to_string(),
+                id.to_string(),
+                "",
+                "",
+                "",
+            )
+        }
+
+        let mut p = player();
+        let pane = p.session.focused;
+        *p.view_data_mut() = ViewData::new_search(
+            "kind of blue".into(),
+            ProviderId::YouTube,
+            SearchScope::Albums,
+        );
+        if let ViewKind::Search(search) = &mut p.view_data_mut().kind {
+            search.tab = SearchTab::Albums(vec![card(0), card(1), card(2)]);
+        }
+        // A card tab has no tracks, so without counting its rows the shape
+        // would not change when results land and no capture would be
+        // scheduled until an unrelated trigger (e.g. a resize).
+        assert_eq!(p.list_shape().as_slice(), &[(pane, true, 3)]);
+        assert!(p.rendered_shape_changed());
+        assert!(!p.rendered_shape_changed());
+
+        if let ViewKind::Search(search) = &mut p.view_data_mut().kind {
+            search.tab = SearchTab::Albums(vec![card(0), card(1), card(2), card(3)]);
+        }
+        assert!(p.rendered_shape_changed());
+        assert!(!p.rendered_shape_changed());
+    }
+
+    #[test]
     fn the_queue_counts_up_next_and_a_lyrics_view_hides_its_pane() {
         let mut p = player();
         p.session.show_queue = true;
@@ -969,7 +1023,7 @@ mod tests {
         assert!(p.list_shape().is_empty());
 
         p.session.queue.tracks.push(track("2"));
-        assert_eq!(p.list_shape().as_slice(), &[(QUEUE_PANE_ID, 1)]);
+        assert_eq!(p.list_shape().as_slice(), &[(QUEUE_PANE_ID, false, 1)]);
 
         p.view_data_mut().set_tracks(vec![track("1")]);
         let pane = p.session.focused;
@@ -980,6 +1034,6 @@ mod tests {
                 crate::presentation::model::LyricsViewMode::Selectable,
             ),
         );
-        assert_eq!(p.list_shape().as_slice(), &[(QUEUE_PANE_ID, 1)]);
+        assert_eq!(p.list_shape().as_slice(), &[(QUEUE_PANE_ID, false, 1)]);
     }
 }

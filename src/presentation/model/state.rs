@@ -241,12 +241,13 @@ pub struct MusicPlayer {
     pub app_theme: AppTheme,
 
     pub bounds: CaptureBounds,
-    /// Row counts of every track list the last update rendered (see
-    /// `list_shape`). A change means the captured geometry predates the
-    /// current content, so the update loop schedules one capture pass.
-    /// Inline capacity covers the usual pane count plus the queue and manual
-    /// search extras.
-    pub rendered_shape: SmallVec<[(PaneId, usize); 8]>,
+    /// Row counts of every list the last update rendered (see `list_shape`):
+    /// `(pane, is_search_card_list, count)` for each pane's track and search
+    /// card lists, plus the queue and manual search track lists. A change
+    /// means the captured geometry predates the current content, so the
+    /// update loop schedules one capture pass. Inline capacity covers the
+    /// usual pane count (both list kinds) plus the queue/manual extras.
+    pub rendered_shape: SmallVec<[(PaneId, bool, usize); 8]>,
     pub window_size: iced::Size,
 
     pub update_status: crate::presentation::features::updates::UpdateStatus,

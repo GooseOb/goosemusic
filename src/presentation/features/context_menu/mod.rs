@@ -250,6 +250,34 @@ impl MusicPlayer {
         }
     }
 
+    pub(crate) fn search_card_center_point(&self, pos: ListPos) -> Option<Point> {
+        let geo = self.bounds.cards.get(&pos.pane)?;
+        if geo.bounds.height <= 0.0 {
+            return None;
+        }
+        let row_y = pos.index as f32 * crate::presentation::theme::ROW_HEIGHT;
+        Some(Point::new(
+            geo.bounds.x + geo.bounds.width / 2.0,
+            geo.bounds.y + row_y - geo.translation_y + crate::presentation::theme::ROW_HEIGHT / 2.0,
+        ))
+    }
+
+    /// Open the card menu for the hovered search card, anchored at its row
+    /// center — the keyboard equivalent of right-clicking the row. No-op when
+    /// no search card is hovered.
+    pub fn open_context_menu_for_hovered_search_card(&mut self) -> Task<Message> {
+        let Some(pos) = self.drag.hovered_search_card() else {
+            return Task::none();
+        };
+        let Some(target) = self.search_card_target_at(pos) else {
+            return Task::none();
+        };
+        let point = self
+            .search_card_center_point(pos)
+            .unwrap_or(self.drag.cursor_pos);
+        self.show_card_menu_at(pos.pane, target, point)
+    }
+
     /// Open the artist page on `provider`, using the track's stored artist
     /// id when present and resolving by name otherwise.
     pub fn handle_context_menu_go_to_artist(&mut self, provider: ProviderId) -> Task<Message> {
@@ -392,6 +420,28 @@ mod tests {
 
         let unmeasured = p.window_point(QUEUE_PANE_ID, Point::new(10.0, 20.0));
         assert_eq!((unmeasured.x, unmeasured.y), (10.0, 20.0));
+    }
+
+    #[test]
+    fn search_card_center_point_is_the_row_center_minus_the_scroll() {
+        let mut p = MusicPlayer::new_with(config::Config::default());
+        let pane = p.session.focused;
+        p.bounds.cards.insert(
+            pane,
+            ListGeometry {
+                bounds: iced::Rectangle::new(
+                    Point::new(100.0, 200.0),
+                    iced::Size::new(400.0, 300.0),
+                ),
+                translation_y: 120.0,
+                ..ListGeometry::default()
+            },
+        );
+        // Row 2 spans 96..=144 before scrolling; its center lands at
+        // 200 + 96 - 120 + 24 = 200, horizontally centered on the list.
+        let center = p.search_card_center_point(ListPos::new(2, pane));
+        assert_eq!(center, Some(Point::new(300.0, 200.0)));
+        assert_eq!(p.search_card_center_point(ListPos::new(0, pane + 1)), None);
     }
 
     /// An artist page scrolls as a whole, and its popular-tracks list scrolls

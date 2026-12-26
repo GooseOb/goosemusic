@@ -307,8 +307,11 @@ impl MusicPlayer {
         let first = pane_first_index(new_id);
         if self.track_count_in(new_id) > first {
             task.chain(self.move_hovered(ListPos::new(first, new_id)))
+        } else if !self.search_cards_in(new_id).is_empty() {
+            task.chain(self.move_hovered_search_card(ListPos::new(0, new_id)))
         } else {
             self.drag.clear_hovered_track();
+            self.drag.clear_hovered_search_card();
             task
         }
     }
@@ -435,11 +438,16 @@ impl MusicPlayer {
         if count > first {
             let index = self.drag.recall_focus(pane).clamp(first, count - 1);
             self.move_hovered(ListPos::new(index, pane))
+        } else if !self.search_cards_in(pane).is_empty() {
+            let cards = self.search_cards_in(pane).len();
+            let index = self.drag.recall_card_focus(pane).min(cards - 1);
+            self.move_hovered_search_card(ListPos::new(index, pane))
         } else if self.lyrics_in(pane).is_some() {
             let index = self.lyrics_entry_index(pane);
             self.move_hovered_lyrics(ListPos::new(index, pane))
         } else {
             self.drag.clear_hovered_track();
+            self.drag.clear_hovered_search_card();
             Task::none()
         }
     }

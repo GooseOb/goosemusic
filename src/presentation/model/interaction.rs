@@ -579,6 +579,10 @@ pub enum DropTarget {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HoverTarget {
     Track(ListPos),
+    /// A row of a search card tab (Artists/Albums/Playlists), addressed by
+    /// index like a track row so keyboard navigation steps through it the
+    /// same way. Identity-only cards (shelves, sidebar) stay `Card`.
+    SearchCard(ListPos),
     Card(Card),
     Playlist(usize),
     ServerPlaylist(crate::infrastructure::data::server_playlists::ServerPlaylistId),
@@ -641,6 +645,9 @@ pub struct DragState {
     /// Last hovered lyric line of each pane, kept across view changes and
     /// navigation so returning to a lyrics view restores the cursor.
     pub lyric_focus: std::collections::HashMap<PaneId, usize>,
+    /// Last focused row of each pane's search card tab, kept like
+    /// `pane_focus` so returning to the tab restores its cursor.
+    pub card_focus: std::collections::HashMap<PaneId, usize>,
 }
 
 impl DragState {
@@ -665,6 +672,15 @@ impl DragState {
         }
     }
 
+    /// The hovered search card row, if any — also the keyboard-navigation
+    /// focus while a search card tab is showing.
+    pub fn hovered_search_card(&self) -> Option<ListPos> {
+        match self.hovered {
+            Some(HoverTarget::SearchCard(pos)) => Some(pos),
+            _ => None,
+        }
+    }
+
     /// The hovered lyric line, if any — also the keyboard-navigation focus
     /// while a lyrics view is active.
     pub fn hovered_lyrics(&self) -> Option<ListPos> {
@@ -675,7 +691,8 @@ impl DragState {
     }
 
     /// Set the hovered target, remembering track rows as the list's last
-    /// focused row (per pane for the main list) and lyric lines per pane.
+    /// focused row (per pane for the main list), lyric lines per pane, and
+    /// search card rows per pane.
     pub fn set_hovered(&mut self, target: HoverTarget) {
         match &target {
             HoverTarget::Track(pos) => {
@@ -688,6 +705,9 @@ impl DragState {
             }
             HoverTarget::Lyrics(pos) => {
                 self.lyric_focus.insert(pos.pane, pos.index);
+            }
+            HoverTarget::SearchCard(pos) => {
+                self.card_focus.insert(pos.pane, pos.index);
             }
             _ => {}
         }
@@ -749,9 +769,16 @@ impl DragState {
         self.lyric_focus.get(&pane).copied()
     }
 
+    /// The last focused search card row of `pane` (0 when none was focused).
+    pub fn recall_card_focus(&self, pane: PaneId) -> usize {
+        self.card_focus.get(&pane).copied().unwrap_or(0)
+    }
+
     pub fn forget_pane(&mut self, pane: PaneId) {
         self.pane_focus.remove(&pane);
         self.lyric_focus.remove(&pane);
+        self.card_focus.remove(&pane);
+        self.clear_hovered_search_card_in(pane);
         let pressed_here = match self.pressed.as_ref().map(|pd| &pd.what) {
             Some(Pressed::Track(pos)) => pos.pane == pane,
             Some(Pressed::Card(_, Some(pressed_pane))) => *pressed_pane == pane,
@@ -774,6 +801,23 @@ impl DragState {
     /// hover alone.
     pub fn clear_hovered_track_in(&mut self, pane: PaneId) {
         if self.hovered_track().is_some_and(|pos| pos.pane == pane) {
+            self.hovered = None;
+        }
+    }
+
+    /// Clear a hovered search card row without disturbing another hover.
+    pub fn clear_hovered_search_card(&mut self) {
+        if matches!(self.hovered, Some(HoverTarget::SearchCard(_))) {
+            self.hovered = None;
+        }
+    }
+
+    /// Clear a hovered search card row belonging to `pane`.
+    pub fn clear_hovered_search_card_in(&mut self, pane: PaneId) {
+        if self
+            .hovered_search_card()
+            .is_some_and(|pos| pos.pane == pane)
+        {
             self.hovered = None;
         }
     }
@@ -907,6 +951,28 @@ mod tests {
         drag.forget_pane(0);
         assert_eq!(drag.recall_lyric_focus(0), None);
         assert_eq!(drag.recall_lyric_focus(1), Some(2));
+    }
+
+    #[test]
+    fn search_card_hover_is_remembered_per_pane() {
+        use crate::presentation::model::interaction::{DragState, HoverTarget, ListPos};
+        let mut drag = DragState::default();
+        drag.set_hovered(HoverTarget::SearchCard(ListPos::new(4, 0)));
+        drag.set_hovered(HoverTarget::SearchCard(ListPos::new(2, 1)));
+        assert_eq!(drag.recall_card_focus(0), 4);
+        assert_eq!(drag.recall_card_focus(1), 2);
+        assert_eq!(drag.recall_card_focus(9), 0);
+        assert_eq!(drag.hovered_search_card(), Some(ListPos::new(2, 1)));
+
+        drag.clear_hovered_search_card_in(0);
+        assert_eq!(drag.hovered_search_card(), Some(ListPos::new(2, 1)));
+        drag.forget_pane(1);
+        assert_eq!(drag.recall_card_focus(1), 0);
+        assert_eq!(drag.hovered_search_card(), None);
+
+        drag.set_hovered(HoverTarget::SearchCard(ListPos::new(1, 0)));
+        drag.clear_hovered_search_card();
+        assert_eq!(drag.hovered_search_card(), None);
     }
 
     #[test]

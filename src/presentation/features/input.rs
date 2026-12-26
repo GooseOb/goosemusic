@@ -298,7 +298,13 @@ impl MusicPlayer {
                 self.toggle_play_pause();
                 Task::none()
             }
-            S::OpenMenu => self.open_context_menu_for_hovered_track(),
+            S::OpenMenu => {
+                if self.drag.hovered_track().is_some() {
+                    self.open_context_menu_for_hovered_track()
+                } else {
+                    self.open_context_menu_for_hovered_search_card()
+                }
+            }
             S::ExecuteSearch => {
                 let pane = self.session.focused;
                 self.run_search(pane)
@@ -346,6 +352,9 @@ impl MusicPlayer {
                 if self.pane(self.session.focused).show_search_history {
                     return self.step_search_history_hover(dir);
                 }
+                if let Some(pane) = self.search_card_list_pane() {
+                    return self.step_hovered_search_card_by(pane, dir, 1, true);
+                }
                 if extend {
                     self.extend_hovered_selection(dir)
                 } else {
@@ -367,12 +376,22 @@ impl MusicPlayer {
             }
             S::EdgeTo(first) => self.edge_hover(first),
             S::PageStep(dir) => {
-                let steps = self.page_stride(self.hovered_pane());
-                self.step_hovered_track_by(dir, steps, false)
+                if let Some(pane) = self.search_card_list_pane() {
+                    let steps = self.search_card_page_stride(pane);
+                    self.step_hovered_search_card_by(pane, dir, steps, false)
+                } else {
+                    let steps = self.page_stride(self.hovered_pane());
+                    self.step_hovered_track_by(dir, steps, false)
+                }
             }
             S::HalfPageStep(dir) => {
-                let steps = (self.page_stride(self.hovered_pane()) / 2).max(1);
-                self.step_hovered_track_by(dir, steps, false)
+                if let Some(pane) = self.search_card_list_pane() {
+                    let steps = (self.search_card_page_stride(pane) / 2).max(1);
+                    self.step_hovered_search_card_by(pane, dir, steps, false)
+                } else {
+                    let steps = (self.page_stride(self.hovered_pane()) / 2).max(1);
+                    self.step_hovered_track_by(dir, steps, false)
+                }
             }
             S::CycleProvider(dir) => {
                 let pane = self.session.focused;
@@ -403,8 +422,12 @@ impl MusicPlayer {
                 }
                 if let Some(hovered) = self.focused_hovered_track() {
                     self.handle_play_track(hovered);
+                    Task::none()
+                } else if let Some(pos) = self.focused_hovered_search_card() {
+                    self.open_search_card(pos)
+                } else {
+                    Task::none()
                 }
-                Task::none()
             }
             S::NextMaybeSearch(backwards) => {
                 if self.list_search.is_some() {
@@ -509,6 +532,10 @@ impl MusicPlayer {
             RECENT_PANE_ID => self.bounds.recent.as_ref().map(|g| g.bounds.height),
             _ => self.bounds.track_geo(pane).map(|g| g.bounds.height),
         };
+        Self::stride_for_height(height)
+    }
+
+    fn stride_for_height(height: Option<f32>) -> usize {
         height
             .map(|px| (px / crate::presentation::theme::ROW_HEIGHT) as usize)
             .filter(|&n| n > 0)
@@ -571,6 +598,11 @@ impl MusicPlayer {
             }
             return self.move_search_history_hover_to(if first { 0 } else { count - 1 });
         }
+        if let Some(card_pane) = self.search_card_list_pane() {
+            let count = self.search_cards_in(card_pane).len();
+            let index = if first { 0 } else { count - 1 };
+            return self.move_hovered_search_card(ListPos::new(index, card_pane));
+        }
         let list = self.hovered_pane();
         let count = self.track_count_in(list);
         let first_index = pane_first_index(list);
@@ -621,6 +653,11 @@ impl MusicPlayer {
         } else {
             pane
         };
+        if is_main_pane(target) && !self.search_cards_in(target).is_empty() {
+            let count = self.search_cards_in(target).len();
+            let index = self.drag.recall_card_focus(target).min(count - 1);
+            return self.move_hovered_search_card(ListPos::new(index, target));
+        }
         let count = self.track_count_in(target);
         if count <= pane_first_index(target)
             || self.drag.hovered_track().is_some_and(|p| p.pane == target)
@@ -690,6 +727,94 @@ impl MusicPlayer {
         self.drag.claim_keyboard_hover();
         self.drag.set_hovered(HoverTarget::Track(pos));
         self.scroll_track_into_view(pos)
+    }
+
+    /// The pane whose search card tab owns keyboard navigation, if any: the
+    /// focused pane lists cards and no track hover (queue, recent, manual
+    /// search) has claimed the keys first.
+    fn search_card_list_pane(&self) -> Option<PaneId> {
+        if self.edit_manual_open() || self.drag.hovered_track().is_some() {
+            return None;
+        }
+        let pane = self.session.focused;
+        (!self.search_cards_in(pane).is_empty()).then_some(pane)
+    }
+
+    fn search_card_page_stride(&self, pane: PaneId) -> usize {
+        Self::stride_for_height(
+            self.bounds
+                .cards
+                .get(&pane)
+                .map(|g| g.bounds.height)
+                .filter(|&h| h > 0.0),
+        )
+    }
+
+    /// Move the hovered search card by `dir * steps`. With `wrap` it loops at
+    /// both edges like the track list; otherwise (PageUp/PageDown) it clamps.
+    /// Starts from the recalled row when nothing is hovered yet.
+    fn step_hovered_search_card_by(
+        &mut self,
+        pane: PaneId,
+        dir: isize,
+        steps: usize,
+        wrap: bool,
+    ) -> Task<Message> {
+        let count = self.search_cards_in(pane).len();
+        if count == 0 {
+            return Task::none();
+        }
+        let hovered = match self.focused_hovered_search_card() {
+            Some(pos) if pos.pane == pane => Some(pos.index),
+            _ => None,
+        };
+        let cur = hovered.unwrap_or_else(|| self.drag.recall_card_focus(pane).min(count - 1));
+        let delta = dir * steps.max(1).cast_signed();
+        let new_idx = if wrap && hovered.is_none() {
+            cur
+        } else if wrap {
+            (cur.cast_signed() + delta).rem_euclid(count.cast_signed()) as usize
+        } else {
+            (cur.cast_signed() + delta).clamp(0, count.cast_signed() - 1) as usize
+        };
+        self.move_hovered_search_card(ListPos::new(new_idx, pane))
+    }
+
+    /// Set the hovered search card and center it in its list.
+    pub(crate) fn move_hovered_search_card(&mut self, pos: ListPos) -> Task<Message> {
+        self.drag.claim_keyboard_hover();
+        self.drag.set_hovered(HoverTarget::SearchCard(pos));
+        self.scroll_search_card_into_view(pos)
+    }
+
+    fn scroll_search_card_into_view(&self, pos: ListPos) -> Task<Message> {
+        let Some(bounds) = self
+            .bounds
+            .cards
+            .get(&pos.pane)
+            .map(|g| g.bounds)
+            .filter(|b| b.height > 0.0)
+        else {
+            return Task::none();
+        };
+        let row_y = pos.index as f32 * crate::presentation::theme::ROW_HEIGHT;
+        let absolute =
+            (row_y + crate::presentation::theme::ROW_HEIGHT / 2.0 - bounds.height / 2.0).max(0.0);
+        operation::scroll_to::<Message>(
+            crate::presentation::ui::ids::card_list_id(pos.pane),
+            operation::AbsoluteOffset {
+                x: 0.0,
+                y: absolute,
+            },
+        )
+    }
+
+    /// Open the card at `pos`, exactly as clicking its row would.
+    fn open_search_card(&mut self, pos: ListPos) -> Task<Message> {
+        let Some(target) = self.search_card_target_at(pos) else {
+            return Task::none();
+        };
+        self.open_card(pos.pane, &target.view())
     }
 
     /// A lyric hover only drives keyboard navigation while it belongs to the
@@ -1058,6 +1183,142 @@ mod tests {
         assert_eq!(p.drag.hovered_track(), Some(pos(0)));
         let _ = p.move_hovered_to_edge(false);
         assert_eq!(p.drag.hovered_track(), Some(pos(2)));
+    }
+
+    fn card_player() -> MusicPlayer {
+        use crate::{
+            domain::catalog::CardData,
+            infrastructure::{data::library::LibraryKind, providers::SearchTab},
+            presentation::model::ViewKind,
+        };
+
+        let mut p = MusicPlayer::new_with(config::Config::default());
+        p.reset_test_pane(vec![ViewData::new_search(
+            "kind of blue".into(),
+            ProviderId::YouTube,
+            SearchScope::Albums,
+        )]);
+        let cards = ["a", "b", "c"]
+            .iter()
+            .map(|id| {
+                CardData::new(
+                    LibraryKind::Album,
+                    ProviderId::YouTube,
+                    *id,
+                    *id,
+                    "",
+                    "",
+                    "",
+                )
+            })
+            .collect();
+        if let ViewKind::Search(search) = &mut p.view_data_mut().kind {
+            search.tab = SearchTab::Albums(cards);
+        }
+        p
+    }
+
+    #[test]
+    fn search_card_keyboard_navigation_wraps_pages_and_edges() {
+        use crate::presentation::model::Shortcut;
+
+        let mut p = card_player();
+        let pane = p.session.focused;
+        let pos = |i| ListPos::new(i, pane);
+        let down = || {
+            Message::Shortcut(Shortcut::HoverMove {
+                dir: 1,
+                extend: false,
+            })
+        };
+
+        // Nothing hovered yet: the first step lands on the first row, then
+        // steps wrap at both edges like the track list.
+        let _ = p.update(down());
+        assert_eq!(p.drag.hovered_search_card(), Some(pos(0)));
+        let _ = p.update(down());
+        assert_eq!(p.drag.hovered_search_card(), Some(pos(1)));
+        let _ = p.update(down());
+        let _ = p.update(down());
+        assert_eq!(p.drag.hovered_search_card(), Some(pos(0)));
+        let _ = p.update(Message::Shortcut(Shortcut::HoverMove {
+            dir: -1,
+            extend: false,
+        }));
+        assert_eq!(p.drag.hovered_search_card(), Some(pos(2)));
+
+        // Mouse hover is the same cursor: stepping continues from it, and it
+        // is remembered as the pane's card focus.
+        p.drag.claim_mouse();
+        let _ = p.update(Message::HoverStart(HoverTarget::SearchCard(pos(1))));
+        assert_eq!(p.drag.recall_card_focus(pane), 1);
+        let _ = p.update(down());
+        assert_eq!(p.drag.hovered_search_card(), Some(pos(2)));
+
+        // Page steps clamp instead of wrapping; half-page steps do the same.
+        let _ = p.update(Message::Shortcut(Shortcut::PageStep(1)));
+        assert_eq!(p.drag.hovered_search_card(), Some(pos(2)));
+        let _ = p.update(Message::Shortcut(Shortcut::PageStep(-1)));
+        assert_eq!(p.drag.hovered_search_card(), Some(pos(0)));
+        let _ = p.update(Message::Shortcut(Shortcut::HalfPageStep(1)));
+        assert_eq!(p.drag.hovered_search_card(), Some(pos(2)));
+        let _ = p.update(Message::Shortcut(Shortcut::HalfPageStep(-1)));
+        assert_eq!(p.drag.hovered_search_card(), Some(pos(0)));
+        let _ = p.update(Message::Shortcut(Shortcut::EdgeTo(false)));
+        assert_eq!(p.drag.hovered_search_card(), Some(pos(2)));
+        let _ = p.update(Message::Shortcut(Shortcut::VimG));
+        let _ = p.update(Message::Shortcut(Shortcut::VimG));
+        assert_eq!(p.drag.hovered_search_card(), Some(pos(0)));
+    }
+
+    #[test]
+    fn search_card_enter_opens_it_and_menu_key_opens_its_menu() {
+        use crate::presentation::model::{Dialog, Shortcut};
+
+        let mut p = card_player();
+        let pane = p.session.focused;
+        let _ = p.update(Message::HoverStart(HoverTarget::SearchCard(ListPos::new(
+            1, pane,
+        ))));
+
+        let _ = p.update(Message::Shortcut(Shortcut::OpenMenu));
+        assert!(matches!(p.dialog, Some(Dialog::CardMenu(_))));
+        let _ = p.update(Message::Shortcut(Shortcut::Escape));
+        assert!(p.dialog.is_none());
+
+        let _ = p.update(Message::Shortcut(Shortcut::ActivateHovered));
+        assert!(
+            matches!(&p.view_data().kind, ViewKind::Album(album) if album.id == "b"),
+            "Enter drills into the focused card"
+        );
+    }
+
+    #[test]
+    fn search_card_keys_yield_to_a_hovered_queue_track() {
+        use crate::presentation::model::Shortcut;
+
+        let mut p = card_player();
+        let pane = p.session.focused;
+        p.session.show_queue = true;
+        p.session.queue.tracks = vec![track("q0"), track("q1"), track("q2")];
+        p.drag
+            .set_hovered(HoverTarget::Track(ListPos::new(1, QUEUE_PANE_ID)));
+
+        let _ = p.update(Message::Shortcut(Shortcut::HoverMove {
+            dir: 1,
+            extend: false,
+        }));
+
+        assert_eq!(p.drag.hovered_track(), Some(ListPos::new(2, QUEUE_PANE_ID)));
+        assert_eq!(p.drag.hovered_search_card(), None);
+
+        // Toggling list focus back returns to the card tab's recalled row.
+        p.drag
+            .set_hovered(HoverTarget::SearchCard(ListPos::new(2, pane)));
+        p.drag
+            .set_hovered(HoverTarget::Track(ListPos::new(1, QUEUE_PANE_ID)));
+        let _ = p.toggle_keyboard_list();
+        assert_eq!(p.drag.hovered_search_card(), Some(ListPos::new(2, pane)));
     }
 
     #[test]

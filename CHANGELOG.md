@@ -10,6 +10,10 @@ auto-generated compare link below it.
 
 ## [Unreleased]
 
+### Added
+
+- Keyboard navigation in card lists (in search results).
+
 ### Fixed
 
 - Padding respecting scrollbar in card lists.

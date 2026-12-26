@@ -92,6 +92,13 @@ playlist. Only full resets into unrelated data (new search/browse/radio results,
 artist popular replacement) clear selection. Queue and recently-played keep
 their own selection vectors remapped the same way.
 
+Search card tabs (Artists/Albums/Playlists) are lists too: their rows hover as
+`HoverTarget::SearchCard(ListPos)`, so arrows/`j`/`k`, PageUp/PageDown,
+Ctrl+U/Ctrl+D, Home/End and `gg`/`G` step them exactly like a track list
+(wrapping steps, clamped pages, centered scroll, per-pane recalled row in
+`card_focus`), Enter opens the focused card and the menu key opens its card
+menu. A hovered queue/recent/manual-search track still owns the keys first.
+
 ## In-list search
 
 `ListSearch` (`presentation/model/interaction.rs`) backs both track-list and
@@ -206,8 +213,9 @@ The capture pass is a _snapshot_, never a precondition for drawing:
 `virtual_scrollable` renders a screenful from the top when a list has no geometry
 yet (the window height overestimates the list viewport for that one frame) and
 clamps a stale offset to current content. `MusicPlayer::update` schedules one
-recapture whenever `list_shape()` (the rendered row counts of the pane and virtual
-track lists) changes, so no mutation site has to remember a capture call. The
+recapture whenever `list_shape()` (the rendered row counts of the pane track and
+search card lists and the virtual track lists) changes, so no mutation site has to
+remember a capture call. The
 sidebar's lists are outside `list_shape()`, so a loaded server-playlist index
 recaptures when `ServerPlaylistStore::replace_provider` reports that its rows
 moved.

@@ -29,6 +29,7 @@ impl MusicPlayer {
         self.sync_search_scope(pane_id);
         self.close_search_history(pane_id);
         self.drag.clear_hovered_track();
+        self.drag.clear_hovered_search_card();
 
         // A blank query is a browse (charts/trending), not a real search, so
         // it doesn't belong in search history.

@@ -132,9 +132,9 @@ pub struct CaptureBounds {
     pub tracks: HashMap<PaneId, ListGeometry>,
     /// Scroll offsets of the per-pane scrollables that host cards (a search
     /// card tab, an artist page, the Home feed). Kept apart from `tracks`
-    /// because card rows
-    /// are not drop targets and never take part in hit-testing — only in
-    /// converting a card right-click to window coordinates.
+    /// because card rows are not drop targets and never take part in
+    /// hit-testing. The captured bounds convert a card right-click to window
+    /// coordinates and drive search-card keyboard paging/scrolling.
     pub cards: HashMap<PaneId, ListGeometry>,
     /// Horizontal scroll offsets of card shelves, keyed by pane *and* rail
     /// (every shelf reports its own, so one key per pane would collide). A card
@@ -229,10 +229,10 @@ impl CaptureBounds {
     /// Record an offset a scrollable reported live, keeping it fresh between
     /// capture passes (which only run on navigation, results and resize).
     pub fn set_scroll_offset(&mut self, target: ScrollTarget, translation: iced::Vector) {
-        // Only a card host creates its geometry here — it holds nothing but
-        // the offset, as its bounds are never read. Track lists are virtualized
-        // off captured bounds and the library list is a drop target, so those
-        // are only ever updated in place.
+        // Only a card host creates its geometry here, before the capture pass
+        // fills in its bounds; the offset alone is kept fresh between passes.
+        // Track lists are virtualized off captured bounds and the library list
+        // is a drop target, so those are only ever updated in place.
         let geo = match Slot::from(target) {
             Slot::CardRow(pane, rail) => {
                 self.card_rows.insert((pane, rail), translation.x);

@@ -8,7 +8,7 @@ use crate::{
     infrastructure::{data::library::Card, providers::SearchTab},
     presentation::{
         model::{
-            interaction::{CardTarget, HoverTarget, Pressed, PressedDrag},
+            interaction::{CardTarget, HoverTarget, ListPos, Pressed, PressedDrag},
             pane::PaneId,
             view_data::SearchData,
             Message, MusicPlayer,
@@ -74,12 +74,7 @@ pub(super) fn view_search_card_tab<'a>(
     search: &SearchData,
     tab: &'a SearchTab,
 ) -> Element<'a, Message, AppTheme> {
-    let items: &[CardData] = match tab {
-        SearchTab::Artists(items) | SearchTab::Albums(items) | SearchTab::Playlists(items) => items,
-        _ => unreachable!(
-            "view_search_card_tab should only be called for Artists, Albums, or Playlists tabs"
-        ),
-    };
+    let items: &[CardData] = tab.cards();
 
     if items.is_empty() {
         return empty_state(player.strings.no_results_found);
@@ -124,7 +119,8 @@ fn card_row<'a>(
         .align_x(dir.align())
         .into();
     let main = inner_row_layout(dir, leading, thumb, title, Some(subtitle_el), toggle);
-    let is_hovered = player.drag.is_hovered_card(item);
+    let pos = ListPos::new(index, pane);
+    let is_hovered = player.drag.hovered_search_card() == Some(pos);
     let is_dragging_this = matches!(
         player.drag.pressed,
         Some(PressedDrag { what: Pressed::Card(ref c, _), .. }) if c == item
@@ -132,8 +128,8 @@ fn card_row<'a>(
     let main = MouseArea::new(main)
         .interaction(player.drag.clickable_cursor_interaction())
         .on_press(Message::DragPress(Pressed::Card(item.clone(), Some(pane))))
-        .on_enter(Message::HoverStart(HoverTarget::Card(item.clone())))
-        .on_exit(Message::HoverEnd(HoverTarget::Card(item.clone())));
+        .on_enter(Message::HoverStart(HoverTarget::SearchCard(pos)))
+        .on_exit(Message::HoverEnd(HoverTarget::SearchCard(pos)));
     let main = RightClickArea::new(
         main,
         CardTarget {

@@ -59,16 +59,22 @@ impl SearchTab {
         matches!(self, SearchTab::Songs | SearchTab::Videos)
     }
 
+    /// The card results this tab lists; empty for the track tabs
+    /// (`Songs`/`Videos`).
+    pub fn cards(&self) -> &[CardData] {
+        match self {
+            SearchTab::Artists(items) | SearchTab::Albums(items) | SearchTab::Playlists(items) => {
+                items
+            }
+            _ => &[],
+        }
+    }
+
     /// Number of card results shown by this tab (artists/albums/playlists).
     /// Returns `None` for the track tabs (`Songs`/`Videos`), whose result
     /// count lives in the sibling `Vec<Track>` returned alongside the tab.
     pub fn card_count(&self) -> Option<usize> {
-        match self {
-            SearchTab::Songs | SearchTab::Videos => None,
-            SearchTab::Artists(items) | SearchTab::Albums(items) | SearchTab::Playlists(items) => {
-                Some(items.len())
-            }
-        }
+        (!self.is_track_tab()).then(|| self.cards().len())
     }
 
     /// Append the next page of card results. A page of a different kind (a

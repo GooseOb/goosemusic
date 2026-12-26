@@ -367,8 +367,12 @@ impl Message {
             | Message::ContextMenuPlayViaProvider(_, pos) => {
                 is_main_pane(pos.pane).then_some(pos.pane)
             }
-            Message::HoverStart(interaction::HoverTarget::Lyrics(pos))
-            | Message::HoverEnd(interaction::HoverTarget::Lyrics(pos))
+            Message::HoverStart(
+                interaction::HoverTarget::SearchCard(pos) | interaction::HoverTarget::Lyrics(pos),
+            )
+            | Message::HoverEnd(
+                interaction::HoverTarget::SearchCard(pos) | interaction::HoverTarget::Lyrics(pos),
+            )
             | Message::SearchHistorySelected(pos)
             | Message::DeleteSearchHistory(pos)
             | Message::SelectLyricLine(pos) => Some(pos.pane),
@@ -514,6 +518,8 @@ mod tests {
             Message::ContextMenuPlayTrack(pos),
             Message::HoverStart(HoverTarget::Track(pos)),
             Message::HoverEnd(HoverTarget::Track(pos)),
+            Message::HoverStart(HoverTarget::SearchCard(pos)),
+            Message::HoverEnd(HoverTarget::SearchCard(pos)),
             Message::ContextMenuPlayViaProvider(ProviderId::YouTube, pos),
             Message::CardRightClicked {
                 host: ScrollTarget::Cards(pane),

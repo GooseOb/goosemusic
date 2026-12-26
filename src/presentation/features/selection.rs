@@ -4,7 +4,7 @@
 //! in `MusicPlayer`.
 
 use crate::{
-    domain::library::Track,
+    domain::{catalog::CardData, library::Track},
     presentation::{
         model::{
             dialog::Dialog,
@@ -200,6 +200,38 @@ impl MusicPlayer {
             .iter()
             .filter_map(|&i| self.get_track_at(ListPos::new(i, source)))
             .collect()
+    }
+
+    /// The card rows a pane's search card tab lists; empty for every other
+    /// view (track tabs keep their results in `content`).
+    pub fn search_cards_in(&self, pane: PaneId) -> &[CardData] {
+        match &self.view_data_in(pane).kind {
+            ViewKind::Search(search) => search.tab.cards(),
+            _ => &[],
+        }
+    }
+
+    pub fn get_search_card_at(&self, pos: ListPos) -> Option<&CardData> {
+        self.search_cards_in(pos.pane).get(pos.index)
+    }
+
+    /// The menu/open target for the card at `pos`, exactly as clicking its
+    /// row would build it.
+    pub(crate) fn search_card_target_at(
+        &self,
+        pos: ListPos,
+    ) -> Option<crate::presentation::model::view_data::CardMenuTarget> {
+        let card = self.get_search_card_at(pos)?.card.clone();
+        Some(crate::presentation::model::view_data::CardMenuTarget::new(
+            card,
+        ))
+    }
+
+    /// The hovered search card when it belongs to the focused pane, mirroring
+    /// `focused_hovered_track`.
+    pub fn focused_hovered_search_card(&self) -> Option<ListPos> {
+        let pos = self.drag.hovered_search_card()?;
+        (pos.pane == self.session.focused).then_some(pos)
     }
 
     /// The hovered track when it belongs to the focused pane. Keyboard
