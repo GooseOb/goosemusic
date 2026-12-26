@@ -10,18 +10,37 @@ auto-generated compare link below it.
 
 ## [Unreleased]
 
+## [1.9.2] - 2026-12-26
+
 ### Added
 
-- Cached lyrics limit setting.
-- Stats entries limit setting.
+- Cached lyrics limit setting (eviction: oldest first).
+- Stats entries limit setting (eviction: oldest first).
 
 ### Changed
 
-- Clipped titles in rows, playbar and sidebar. (Hover to see a tooltip with full title)
+- Clipped overflowing text in rows, search cards, playbar, sidebar and split pane headers. Hover to see the full text in a tooltip.
 
 ### Fixed
 
 - Selection is updated when any changes (add, delete, shuffle) are made in the tracklist.
+- Failed or truncated audio streams now report an error instead of being cached as complete; cache eviction no longer removes the currently playing track.
+- Cache size accounting now handles missing, oversized, and unremovable cached files correctly.
+- Removing tracks from the queue no longer removes the currently playing track.
+- Session state is persisted immediately on window close, and session state and listening stats are saved before restarting to apply an update.
+- Pressing Previous with no previous track no longer ends or records the current listen.
+- Navigating away while a playlist or provider lookup is still loading no longer starts playback when it completes.
+- Auto-advance no longer acts on stale completion state.
+- Invalid volume values (`nan`, `inf`, `-inf`) are ignored.
+- Crash when cycling search provider or scope with no available options.
+- Closing a pane while dragging now cancels the drag, and actions targeting closed panes are ignored.
+- Failed thumbnail downloads are retried after 10 minutes.
+
+### Security
+
+- Download file names are sanitized to stay inside the download directory.
+- App data files are written atomically and are readable only by the current user on Unix.
+- Self-updater now handles paths with special characters safely, uses private temporary directories, and cleans up temporary scripts.
 
 ## [1.9.1] - 2026-12-24
 
@@ -383,7 +402,8 @@ Plain lyrics are now displayed correctly when synced lyrics are not available.
 - Clearing non-main list selection on navigation.
 - Selection ordering; Ctrl+C / Ctrl+V now respect the hovered list.
 
-[Unreleased]: https://github.com/GooseOb/music_plr/compare/v1.9.1...HEAD
+[Unreleased]: https://github.com/GooseOb/music_plr/compare/v1.9.2...HEAD
+[1.9.2]: https://github.com/GooseOb/music_plr/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/GooseOb/music_plr/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/GooseOb/music_plr/compare/v1.8.3...v1.9.0
 [1.8.3]: https://github.com/GooseOb/music_plr/compare/v1.8.2...v1.8.3
