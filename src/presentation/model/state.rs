@@ -327,6 +327,15 @@ impl MusicPlayer {
 
         let custom_providers = CustomProviderStore::load();
         crate::infrastructure::data::custom_providers::set_registry(&custom_providers.providers);
+        let mut listen_history = ListeningHistory::load();
+        if listen_history.trim_to(config.max_listening_history_records) {
+            listen_history.save();
+        }
+        let mut lyrics_cache =
+            crate::infrastructure::data::lyrics_cache::LyricsCache::load_migrated();
+        if lyrics_cache.trim_to(config.max_lyrics_cache_entries) {
+            lyrics_cache.save();
+        }
         let strings = config.language.strings();
         let app_theme = AppTheme::new(&Palette::from(config.theme_kind));
         let missing_deps = crate::infrastructure::support::deps::detect_missing();
@@ -364,7 +373,7 @@ impl MusicPlayer {
             progress_at: Instant::now(),
             duration: 0.0,
             download_registry: DownloadRegistry::load_migrated(),
-            listen_history: ListeningHistory::load(),
+            listen_history,
             pending_listen: None,
             listen_tick_at: None,
             stats_dirty: false,
@@ -388,7 +397,7 @@ impl MusicPlayer {
             dialog: (!missing_deps.is_empty())
                 .then(|| Dialog::Dependencies(DependencyDialog::new(missing_deps, found_deps))),
             library: LibraryStore::load(),
-            lyrics_cache: crate::infrastructure::data::lyrics_cache::LyricsCache::load_migrated(),
+            lyrics_cache,
             lyrics_requests: std::collections::HashSet::new(),
             request_ids: RequestIdGenerator::default(),
             result_tx,

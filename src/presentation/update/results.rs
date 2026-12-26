@@ -428,7 +428,9 @@ impl MusicPlayer {
             tasks.push(self.scroll_lyrics_to_active(pane));
         }
         if let Ok(lyrics) = &shared {
-            self.lyrics_cache.insert(track_id, lyrics.as_ref().clone());
+            let max_entries = self.config.max_lyrics_cache_entries;
+            self.lyrics_cache
+                .insert(track_id, lyrics.as_ref().clone(), max_entries);
             self.lyrics_cache.save();
         }
         if tasks.is_empty() {
@@ -519,7 +521,8 @@ impl MusicPlayer {
             }
         }
         if let Some(lyrics) = cache_write {
-            self.lyrics_cache.insert(track_id, lyrics);
+            let max_entries = self.config.max_lyrics_cache_entries;
+            self.lyrics_cache.insert(track_id, lyrics, max_entries);
             self.lyrics_cache.save();
         }
         if tasks.is_empty() {

@@ -23,6 +23,8 @@ pub enum SettingsChange {
     MaxHistoryStored(String),
     CacheMaxSize(String),
     MaxRecentlyPlayed(String),
+    MaxListeningHistory(String),
+    MaxLyricsCache(String),
     MaxNavHistory(String),
     VolumeNormalization(bool),
     DefaultProvider(crate::domain::catalog::ProviderId),
@@ -64,6 +66,7 @@ impl MusicPlayer {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     pub fn handle_settings_change(&mut self, change: SettingsChange) {
         match change {
             SettingsChange::DownloadDir(dir) => {
@@ -87,6 +90,14 @@ impl MusicPlayer {
             }
             SettingsChange::MaxRecentlyPlayed(v) => {
                 self.set_usize(&v, |c, n| c.max_recently_played = n);
+            }
+            SettingsChange::MaxListeningHistory(v) => {
+                self.set_usize(&v, |c, n| c.max_listening_history_records = n);
+                self.apply_listening_history_limit();
+            }
+            SettingsChange::MaxLyricsCache(v) => {
+                self.set_usize(&v, |c, n| c.max_lyrics_cache_entries = n);
+                self.apply_lyrics_cache_limit();
             }
             SettingsChange::MaxNavHistory(v) => {
                 self.set_usize(&v, |c, n| c.max_nav_history = n);
@@ -190,6 +201,8 @@ impl MusicPlayer {
         );
         self.stream_cache
             .set_max_size_mb(self.config.cache_max_size_mb);
+        self.apply_listening_history_limit();
+        self.apply_lyrics_cache_limit();
         self.app_theme = AppTheme::new(&Palette::from(self.config.theme_kind));
         self.reconcile_provider_refs();
         self.reconcile_lyrics_provider_refs();
@@ -643,6 +656,73 @@ mod tests {
             player.config.enabled_lyrics_providers(),
             vec![LyricsProvider::LrcLib]
         );
+    }
+
+    #[test]
+    fn lowering_the_listening_history_limit_trims_oldest_records() {
+        let mut player = player();
+        for i in 0..5 {
+            player.listen_history.append(
+                crate::domain::listening::PlayRecord::from_track(
+                    &crate::domain::library::Track::default(),
+                    i,
+                ),
+                crate::domain::listening::DEFAULT_MAX_RECORDS,
+            );
+        }
+
+        player.handle_settings_change(SettingsChange::MaxListeningHistory("2".into()));
+
+        assert_eq!(player.config.max_listening_history_records, 2);
+        let starts: Vec<u64> = player
+            .listen_history
+            .records
+            .iter()
+            .map(|record| record.started_at)
+            .collect();
+        assert_eq!(starts, vec![3, 4]);
+
+        player.handle_settings_change(SettingsChange::MaxListeningHistory("invalid".into()));
+        assert_eq!(player.config.max_listening_history_records, 2);
+        assert_eq!(player.listen_history.records.len(), 2);
+    }
+
+    #[test]
+    fn lowering_the_lyrics_cache_limit_trims_oldest_entries() {
+        let mut player = player();
+        let lyrics = crate::infrastructure::lyrics::Lyrics::from_custom_text("la").unwrap();
+        for i in 0..5 {
+            player.lyrics_cache.insert(
+                &format!("t{i}"),
+                lyrics.clone(),
+                crate::infrastructure::data::lyrics_cache::DEFAULT_MAX_FETCHED_KEYS,
+            );
+        }
+
+        player.handle_settings_change(SettingsChange::MaxLyricsCache("2".into()));
+
+        assert_eq!(player.config.max_lyrics_cache_entries, 2);
+        assert_eq!(player.lyrics_cache.fetched_count(), 2);
+        assert!(player
+            .lyrics_cache
+            .get_for("t0", LyricsProvider::Custom)
+            .is_none());
+        assert!(player
+            .lyrics_cache
+            .get_for("t1", LyricsProvider::Custom)
+            .is_none());
+        assert!(player
+            .lyrics_cache
+            .get_for("t3", LyricsProvider::Custom)
+            .is_some());
+        assert!(player
+            .lyrics_cache
+            .get_for("t4", LyricsProvider::Custom)
+            .is_some());
+
+        player.handle_settings_change(SettingsChange::MaxLyricsCache("invalid".into()));
+        assert_eq!(player.config.max_lyrics_cache_entries, 2);
+        assert_eq!(player.lyrics_cache.fetched_count(), 2);
     }
 
     #[test]

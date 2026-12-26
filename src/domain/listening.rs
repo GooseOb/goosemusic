@@ -68,6 +68,9 @@ pub struct ListeningHistory {
     revision: u64,
 }
 
+pub(crate) const DEFAULT_MAX_RECORDS: usize = 20_000;
+const TRIM_BATCH: usize = 512;
+
 impl ListeningHistory {
     pub fn revision(&self) -> u64 {
         self.revision
@@ -81,14 +84,37 @@ impl ListeningHistory {
         ))
     }
 
-    pub fn append(&mut self, record: PlayRecord) {
-        self.records.insert(0, record);
+    pub fn append(&mut self, record: PlayRecord, max_records: usize) {
+        self.records.push(record);
+        self.trim_after_append(max_records.max(1));
         self.revision = self.revision.wrapping_add(1);
     }
 
     pub fn clear(&mut self) {
         self.records.clear();
         self.revision = self.revision.wrapping_add(1);
+    }
+
+    fn trim_after_append(&mut self, max_records: usize) {
+        if self.records.len() > max_records {
+            let batch = TRIM_BATCH.min((max_records / 10).max(1));
+            let excess = (self.records.len() - max_records).max(batch);
+            self.records.drain(..excess);
+        }
+    }
+
+    pub(crate) fn normalize_loaded(&mut self) {
+        self.records.sort_by_key(|record| record.started_at);
+    }
+
+    pub fn trim_to(&mut self, max_records: usize) -> bool {
+        let excess = self.records.len().saturating_sub(max_records.max(1));
+        if excess == 0 {
+            return false;
+        }
+        self.records.drain(..excess);
+        self.revision = self.revision.wrapping_add(1);
+        true
     }
 }
 
@@ -561,11 +587,62 @@ mod tests {
     fn appending_and_clearing_bump_the_revision() {
         let mut history = ListeningHistory::default();
         let revision = history.revision();
-        history.append(PlayRecord::from_track(&Track::default(), 1));
+        history.append(
+            PlayRecord::from_track(&Track::default(), 1),
+            DEFAULT_MAX_RECORDS,
+        );
         assert_eq!(history.revision(), revision + 1);
         history.clear();
         assert_eq!(history.revision(), revision + 2);
         assert!(history.records.is_empty());
+    }
+
+    #[test]
+    fn history_keeps_only_the_newest_records() {
+        let mut history = ListeningHistory::default();
+        for i in 0..DEFAULT_MAX_RECORDS as u64 + 5 {
+            history.append(
+                PlayRecord::from_track(&Track::default(), i),
+                DEFAULT_MAX_RECORDS,
+            );
+        }
+
+        assert!(history.records.len() <= DEFAULT_MAX_RECORDS);
+        assert_eq!(
+            history.records.first().unwrap().started_at,
+            TRIM_BATCH as u64
+        );
+        assert_eq!(
+            history.records.last().unwrap().started_at,
+            DEFAULT_MAX_RECORDS as u64 + 4
+        );
+        assert!(history
+            .records
+            .windows(2)
+            .all(|pair| pair[0].started_at <= pair[1].started_at));
+    }
+
+    #[test]
+    fn history_respects_a_custom_cap_and_trim_to() {
+        let mut history = ListeningHistory::default();
+        for i in 0..8 {
+            history.append(PlayRecord::from_track(&Track::default(), i), 5);
+        }
+        assert!(history.records.len() <= 5);
+        assert_eq!(history.records.last().unwrap().started_at, 7);
+
+        let revision = history.revision();
+        assert!(history.trim_to(2));
+        assert_eq!(history.revision(), revision + 1);
+        let starts: Vec<u64> = history
+            .records
+            .iter()
+            .map(|record| record.started_at)
+            .collect();
+        assert_eq!(starts, vec![6, 7]);
+
+        assert!(!history.trim_to(2));
+        assert_eq!(history.revision(), revision + 1);
     }
 }
 

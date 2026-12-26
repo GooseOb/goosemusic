@@ -41,6 +41,8 @@ pub enum SetFieldId {
     MaxHistoryVisible,
     MaxHistoryStored,
     MaxRecentlyPlayed,
+    MaxListeningHistory,
+    MaxLyricsCache,
     MaxNavHistory,
     CookieBrowser,
     TranslationBaseUrl,
@@ -365,6 +367,26 @@ pub const SET_FIELDS: &[SetField] = &[
     .current(|p| Some(Cow::Owned(p.config.max_recently_played.to_string())))
     .bounds(Bound::at_least(1.0)),
     SetField::new(
+        SetFieldId::MaxListeningHistory,
+        "listening-history",
+        |s| s.stats_history_limit_lbl,
+        "listening history statistics records kept max",
+    )
+    .current(|p| {
+        Some(Cow::Owned(
+            p.config.max_listening_history_records.to_string(),
+        ))
+    })
+    .bounds(Bound::at_least(1.0)),
+    SetField::new(
+        SetFieldId::MaxLyricsCache,
+        "lyrics-cache",
+        |s| s.lyrics_cache_limit_lbl,
+        "lyrics cache entries fetched kept max",
+    )
+    .current(|p| Some(Cow::Owned(p.config.max_lyrics_cache_entries.to_string())))
+    .bounds(Bound::at_least(1.0)),
+    SetField::new(
         SetFieldId::MaxNavHistory,
         "nav-history",
         |s| s.nav_hist_lbl,
@@ -587,6 +609,12 @@ impl SetFieldId {
             Self::MaxRecentlyPlayed => {
                 uint_message(value, self.bounds()?, SettingsChange::MaxRecentlyPlayed)
             }
+            Self::MaxListeningHistory => {
+                uint_message(value, self.bounds()?, SettingsChange::MaxListeningHistory)
+            }
+            Self::MaxLyricsCache => {
+                uint_message(value, self.bounds()?, SettingsChange::MaxLyricsCache)
+            }
             Self::MaxNavHistory => {
                 uint_message(value, self.bounds()?, SettingsChange::MaxNavHistory)
             }
@@ -708,6 +736,8 @@ mod tests {
             (SetFieldId::MaxHistoryVisible, "10"),
             (SetFieldId::MaxHistoryStored, "50"),
             (SetFieldId::MaxRecentlyPlayed, "20"),
+            (SetFieldId::MaxListeningHistory, "20000"),
+            (SetFieldId::MaxLyricsCache, "2000"),
             (SetFieldId::MaxNavHistory, "20"),
             (SetFieldId::CookieBrowser, "off"),
             (SetFieldId::TranslationBaseUrl, "http://localhost:1234/v1"),

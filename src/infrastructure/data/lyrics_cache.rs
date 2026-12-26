@@ -34,6 +34,8 @@ impl From<&CustomLyricsEntry> for Lyrics {
 /// stream cache index), so ids from different providers cannot collide.
 const LYRICS_CACHE_VERSION: u32 = 2;
 
+pub(crate) const DEFAULT_MAX_FETCHED_KEYS: usize = 2000;
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct LyricsCache {
     #[serde(default)]
@@ -41,11 +43,17 @@ pub struct LyricsCache {
     entries: HashMap<String, Vec<Lyrics>>,
     #[serde(default)]
     custom: HashMap<String, Vec<CustomLyricsEntry>>,
+    #[serde(default)]
+    order: Vec<String>,
 }
 
 impl JsonStore for LyricsCache {
     const FILE: &'static str = "lyrics_cache.json";
     const LOCATION: StoreLocation = StoreLocation::Cache;
+
+    fn after_load(&mut self) {
+        self.rebuild_order();
+    }
 }
 
 impl LyricsCache {
@@ -61,10 +69,46 @@ impl LyricsCache {
     fn migrate(&mut self) {
         if self.version < LYRICS_CACHE_VERSION {
             self.entries.clear();
+            self.order.clear();
             self.namespace_bare_custom_keys();
             self.version = LYRICS_CACHE_VERSION;
             self.save();
         }
+    }
+
+    fn rebuild_order(&mut self) {
+        use std::collections::HashSet;
+        let entries = &self.entries;
+        self.order.retain(|key| entries.contains_key(key));
+        let mut seen: HashSet<String> = self.order.iter().cloned().collect();
+        for key in self.entries.keys() {
+            if seen.insert(key.clone()) {
+                self.order.push(key.clone());
+            }
+        }
+    }
+
+    pub fn trim_to(&mut self, max_entries: usize) -> bool {
+        let max_entries = max_entries.max(1);
+        let mut removed = false;
+        while self.entries.len() > max_entries {
+            let oldest = self
+                .order
+                .iter()
+                .position(|key| self.entries.contains_key(key));
+            let Some(index) = oldest else {
+                break;
+            };
+            let key = self.order.remove(index);
+            self.entries.remove(&key);
+            removed = true;
+        }
+        removed
+    }
+
+    fn touch(&mut self, track_key: &str) {
+        self.order.retain(|key| key != track_key);
+        self.order.push(track_key.to_string());
     }
 
     /// One-time rewrite of pre-v2 bare-id custom keys to provider-namespaced
@@ -103,13 +147,19 @@ impl LyricsCache {
     /// preserved). `track_key` must be the provider-namespaced `slug:id` key.
     /// Does not write to disk: the caller batches a [`save`](JsonStore::save)
     /// after its updates.
-    pub fn insert(&mut self, track_key: &str, lyrics: Lyrics) {
+    pub fn insert(&mut self, track_key: &str, lyrics: Lyrics, max_entries: usize) {
         let list = self.entries.entry(track_key.to_string()).or_default();
         if let Some(slot) = list.iter_mut().find(|e| e.provider == lyrics.provider) {
             *slot = lyrics;
         } else {
             list.push(lyrics);
         }
+        self.touch(track_key);
+        self.trim_to(max_entries);
+    }
+
+    pub fn fetched_count(&self) -> usize {
+        self.entries.len()
     }
 
     /// Names of the user-added custom lyrics for a track, in creation order.
@@ -170,7 +220,7 @@ mod tests {
     fn migration_drops_fetched_entries_but_keeps_custom() {
         use crate::domain::catalog::ProviderId;
         let mut cache = LyricsCache::default();
-        cache.insert("t1", custom_lyrics("la"));
+        cache.insert("t1", custom_lyrics("la"), DEFAULT_MAX_FETCHED_KEYS);
         cache.insert_custom("t1", "Mine", &custom_lyrics("mine"));
         assert!(cache.get_for("t1", LyricsProvider::Custom).is_some());
         cache.version = 0;
@@ -184,7 +234,7 @@ mod tests {
     #[test]
     fn migration_is_noop_when_current() {
         let mut cache = LyricsCache::default();
-        cache.insert("t1", custom_lyrics("la"));
+        cache.insert("t1", custom_lyrics("la"), DEFAULT_MAX_FETCHED_KEYS);
         cache.version = LYRICS_CACHE_VERSION;
         cache.migrate();
         assert!(cache.get_for("t1", LyricsProvider::Custom).is_some());
@@ -306,5 +356,77 @@ mod tests {
         assert!(cache
             .custom_names(&ProviderId::YouTube.cache_key("abc"))
             .is_empty());
+    }
+
+    #[test]
+    fn fetched_entries_are_capped_and_custom_entries_survive() {
+        let mut cache = LyricsCache::default();
+        cache.insert_custom("keep", "Mine", &custom_lyrics("mine"));
+        for i in 0..DEFAULT_MAX_FETCHED_KEYS + 5 {
+            cache.insert(
+                &format!("t{i}"),
+                custom_lyrics("la"),
+                DEFAULT_MAX_FETCHED_KEYS,
+            );
+        }
+
+        assert_eq!(cache.entries.len(), DEFAULT_MAX_FETCHED_KEYS);
+        assert!(!cache.entries.contains_key("t0"));
+        assert!(cache
+            .entries
+            .contains_key(&format!("t{}", DEFAULT_MAX_FETCHED_KEYS + 4)));
+        assert_eq!(cache.custom_names("keep"), vec!["Mine"]);
+        assert_eq!(cache.get_custom("keep", "Mine").unwrap().plain, "mine");
+    }
+
+    #[test]
+    fn reinserting_a_key_refreshes_it_without_growing_the_cache() {
+        let mut cache = LyricsCache::default();
+        for i in 0..DEFAULT_MAX_FETCHED_KEYS {
+            cache.insert(
+                &format!("t{i}"),
+                custom_lyrics("la"),
+                DEFAULT_MAX_FETCHED_KEYS,
+            );
+        }
+        cache.insert("t0", custom_lyrics("fresh"), DEFAULT_MAX_FETCHED_KEYS);
+        cache.insert("new", custom_lyrics("new"), DEFAULT_MAX_FETCHED_KEYS);
+
+        assert_eq!(cache.entries.len(), DEFAULT_MAX_FETCHED_KEYS);
+        assert!(cache.entries.contains_key("t0"));
+        assert!(!cache.entries.contains_key("t1"));
+        assert!(cache.entries.contains_key("new"));
+    }
+
+    #[test]
+    fn legacy_entries_without_order_are_rebuilt_and_capped() {
+        let mut cache = LyricsCache::default();
+        for i in 0..DEFAULT_MAX_FETCHED_KEYS + 5 {
+            cache
+                .entries
+                .insert(format!("t{i}"), vec![custom_lyrics("la")]);
+        }
+        assert!(cache.order.is_empty());
+        cache.after_load();
+        assert_eq!(cache.entries.len(), DEFAULT_MAX_FETCHED_KEYS + 5);
+        assert!(cache.trim_to(DEFAULT_MAX_FETCHED_KEYS));
+        assert!(!cache.trim_to(DEFAULT_MAX_FETCHED_KEYS));
+        assert_eq!(cache.entries.len(), DEFAULT_MAX_FETCHED_KEYS);
+        assert_eq!(cache.order.len(), DEFAULT_MAX_FETCHED_KEYS);
+    }
+
+    #[test]
+    fn custom_cap_keeps_only_the_newest_entries() {
+        let mut cache = LyricsCache::default();
+        for i in 0..5 {
+            cache.insert(&format!("t{i}"), custom_lyrics("la"), 2);
+        }
+
+        assert_eq!(cache.fetched_count(), 2);
+        assert!(!cache.entries.contains_key("t0"));
+        assert!(!cache.entries.contains_key("t1"));
+        assert!(!cache.entries.contains_key("t2"));
+        assert!(cache.entries.contains_key("t3"));
+        assert!(cache.entries.contains_key("t4"));
     }
 }

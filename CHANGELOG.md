@@ -10,6 +10,11 @@ auto-generated compare link below it.
 
 ## [Unreleased]
 
+### Added
+
+- Cached lyrics limit setting.
+- Stats entries limit setting.
+
 ### Fixed
 
 - Selection is updated when any changes (add, delete, shuffle) are made in the tracklist.

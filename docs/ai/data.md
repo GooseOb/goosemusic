@@ -27,9 +27,12 @@ while it is open.
 
 `ListeningHistory` stores one compact snapshot per play session (identity keys,
 title/artists/album/genres, provider, start/end time, audible seconds and how the
-play ended). It grows without trimming; writes are throttled from the tick and
-forced on close or clear. No stream URLs, thumbnails, provider maps or credentials
-are copied into it.
+play ended). Records stay in ascending `started_at` order and are capped by the
+configurable Settings limit (default 20,000), which trims the oldest records in
+batches on append and immediately when lowered or loaded; legacy newest-first
+files are sorted on load. Writes are throttled from the tick and forced on close,
+trim or clear. No stream URLs, thumbnails, provider maps or credentials are copied
+into it.
 
 ## `Track`
 

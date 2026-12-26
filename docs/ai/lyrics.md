@@ -68,10 +68,14 @@ keyboard hover or scrolling as a side effect.
 ## Cache and requests
 
 `infrastructure/data/lyrics_cache.rs` persists fetched and user-authored lyrics keyed by track.
-The view paints the cache immediately and fetches in the background; one in-flight
-request per track+provider serves every waiting pane (`lyrics_requests`), and the
-tick is only a safety net. `LyricsFetched` and `LyricsTranslationFetched` carry the
-provider so the reply lands in the right tab.
+Fetched track keys are capped by the configurable Settings limit (default 2,000):
+inserting refreshes recency, the oldest keys are evicted when over the cap, and
+lowering the limit trims immediately and is persisted. A legacy cache without
+insertion order rebuilds it on load before trimming. User-authored custom entries
+are never counted or evicted. The view paints the cache immediately and fetches in
+the background; one in-flight request per track+provider serves every waiting pane
+(`lyrics_requests`), and the tick is only a safety net. `LyricsFetched` and
+`LyricsTranslationFetched` carry the provider so the reply lands in the right tab.
 
 The floating refresh button re-fetches the selected network provider without
 consulting the cache; custom entries show the edit button instead.
@@ -79,10 +83,11 @@ consulting the cache; custom entries show the edit button instead.
 ## Config
 
 `config.json`: `default_lyrics_provider` (provider a newly opened lyrics pane
-starts with) and `disabled_lyrics_providers` (switched-off providers). Both are
-edited in Settings. Switching a provider off removes it from the picker and
-reconciles the default and any open lyrics pane to an enabled one
-(`Config::enabled_lyrics_providers`).
+starts with), `disabled_lyrics_providers` (switched-off providers) and
+`max_lyrics_cache_entries` (fetched lyrics cache cap). All are edited in Settings;
+the cache-cap field shows the current cached entry count. Switching a provider off
+removes it from the picker and reconciles the default and any open lyrics pane to
+an enabled one (`Config::enabled_lyrics_providers`).
 
 ## AI translation
 

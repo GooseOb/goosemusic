@@ -1,4 +1,7 @@
-use iced::{widget::checkbox, Element};
+use iced::{
+    widget::{checkbox, text},
+    Element,
+};
 
 use super::picker;
 use crate::presentation::{
@@ -6,6 +9,7 @@ use crate::presentation::{
     model::{Message, MusicPlayer},
     theme,
     theme::AppTheme,
+    ui::{styles::fg_secondary, widgets::text_input_row},
 };
 
 fn default_lyrics_provider_picker(player: &MusicPlayer) -> Element<'_, Message, AppTheme> {
@@ -51,5 +55,25 @@ pub(super) fn lyrics_section(
                 .map(|provider| lyrics_provider_checkbox(player, provider)),
         )
         .spacing(theme::SPACING_SM);
-    [default_lyrics_provider_picker(player), toggles.into()]
+    let cache_limit = {
+        let row = text_input_row(
+            dir,
+            player.strings.lyrics_cache_limit_lbl,
+            &format!("{}", player.config.max_lyrics_cache_entries),
+            "2000",
+            |s| Message::SettingsChanged(SettingsChange::MaxLyricsCache(s)),
+        );
+        let used = text((player.strings.lyrics_cache_used)(
+            player.lyrics_cache.fetched_count(),
+        ))
+        .style(fg_secondary());
+        dir.column([row, used.into()])
+            .spacing(theme::SPACING_XS)
+            .into()
+    };
+    [
+        default_lyrics_provider_picker(player),
+        toggles.into(),
+        cache_limit,
+    ]
 }

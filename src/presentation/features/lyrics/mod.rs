@@ -877,6 +877,15 @@ impl MusicPlayer {
             self.revalidate_lyrics_view(pane);
         }
     }
+
+    pub(crate) fn apply_lyrics_cache_limit(&mut self) {
+        if self
+            .lyrics_cache
+            .trim_to(self.config.max_lyrics_cache_entries)
+        {
+            self.lyrics_cache.save();
+        }
+    }
 }
 
 #[cfg(test)]

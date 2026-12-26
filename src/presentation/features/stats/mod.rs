@@ -53,7 +53,8 @@ impl MusicPlayer {
         if pending.record.listened_secs == 0 && reason == PlayEndReason::Stopped {
             return;
         }
-        self.listen_history.append(pending.record);
+        let max_records = self.config.max_listening_history_records;
+        self.listen_history.append(pending.record, max_records);
         self.stats_dirty = true;
         for pane in self.pane_ids_unsorted() {
             if let Some(data) = self.view_data_in_mut(pane).stats_mut() {
@@ -65,6 +66,22 @@ impl MusicPlayer {
     pub(crate) fn finish_and_flush_stats(&mut self, reason: PlayEndReason) {
         self.finish_listen(reason);
         self.flush_stats(true);
+    }
+
+    pub(crate) fn apply_listening_history_limit(&mut self) {
+        if !self
+            .listen_history
+            .trim_to(self.config.max_listening_history_records)
+        {
+            return;
+        }
+        self.stats_dirty = true;
+        self.flush_stats(true);
+        for pane in self.pane_ids_unsorted() {
+            if let Some(data) = self.view_data_in_mut(pane).stats_mut() {
+                data.snapshot_key = None;
+            }
+        }
     }
 
     pub(crate) fn tick_listen(&mut self, is_playing: bool) {
@@ -382,13 +399,16 @@ mod tests {
         let now = now_secs();
         let day = now / 86_400 * 86_400;
         let elapsed = now - day;
+        let max_records = player.config.max_listening_history_records;
         player
             .listen_history
-            .append(play(day - 86_400 + elapsed / 3, 60));
-        player.listen_history.append(play(day + elapsed / 3, 60));
+            .append(play(day - 86_400 + elapsed / 3, 60), max_records);
         player
             .listen_history
-            .append(play(day + 2 * elapsed / 3, 60));
+            .append(play(day + elapsed / 3, 60), max_records);
+        player
+            .listen_history
+            .append(play(day + 2 * elapsed / 3, 60), max_records);
 
         player.refresh_stats_snapshot(0);
         assert_eq!(
@@ -438,12 +458,13 @@ mod tests {
     fn custom_dates_outside_the_available_range_are_rejected() {
         let p = pattern();
         let mut player = stats_player();
+        let max_records = player.config.max_listening_history_records;
         player
             .listen_history
-            .append(play(p.to_secs("2026-01-10").unwrap(), 60));
+            .append(play(p.to_secs("2026-01-10").unwrap(), 60), max_records);
         player
             .listen_history
-            .append(play(p.to_secs("2026-01-20").unwrap(), 60));
+            .append(play(p.to_secs("2026-01-20").unwrap(), 60), max_records);
         assert_eq!(
             player.stats_date_range(0, DateSide::From),
             DateRange {
@@ -588,10 +609,11 @@ mod tests {
     fn an_out_of_range_other_field_does_not_invert_the_picker_range() {
         let p = pattern();
         let mut player = stats_player();
+        let max_records = player.config.max_listening_history_records;
         for secs in ["2026-01-10", "2026-01-20"] {
             player
                 .listen_history
-                .append(play(p.to_secs(secs).unwrap(), 60));
+                .append(play(p.to_secs(secs).unwrap(), 60), max_records);
         }
         let available = player.stats_date_range(0, DateSide::From);
 

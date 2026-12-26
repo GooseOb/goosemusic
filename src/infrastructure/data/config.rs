@@ -14,6 +14,12 @@ pub struct Config {
     pub max_search_history_stored: usize,
     pub cache_max_size_mb: u64,
     pub max_recently_played: usize,
+    /// Maximum number of play records kept in the listening history.
+    #[serde(default = "default_max_listening_history_records")]
+    pub max_listening_history_records: usize,
+    /// Maximum number of fetched track keys kept in the lyrics cache.
+    #[serde(default = "default_max_lyrics_cache_entries")]
+    pub max_lyrics_cache_entries: usize,
     /// Maximum number of back/forward history entries kept per pane.
     #[serde(default = "default_max_nav_history")]
     pub max_nav_history: usize,
@@ -74,6 +80,14 @@ fn default_max_nav_history() -> usize {
     20
 }
 
+fn default_max_listening_history_records() -> usize {
+    crate::domain::listening::DEFAULT_MAX_RECORDS
+}
+
+fn default_max_lyrics_cache_entries() -> usize {
+    crate::infrastructure::data::lyrics_cache::DEFAULT_MAX_FETCHED_KEYS
+}
+
 fn default_translation_base_url() -> String {
     crate::application::settings::DEFAULT_BASE_URL.to_string()
 }
@@ -94,6 +108,8 @@ impl Default for Config {
             max_search_history_stored: 100,
             cache_max_size_mb: 1024,
             max_recently_played: 50,
+            max_listening_history_records: default_max_listening_history_records(),
+            max_lyrics_cache_entries: default_max_lyrics_cache_entries(),
             max_nav_history: 20,
             volume_normalization: false,
             default_provider: ProviderId::YouTube,
@@ -160,6 +176,8 @@ mod tests {
             max_search_history_stored: 7,
             cache_max_size_mb: 42,
             max_recently_played: 9,
+            max_listening_history_records: 1234,
+            max_lyrics_cache_entries: 4321,
             max_nav_history: 7,
             volume_normalization: true,
             default_provider: ProviderId::SoundCloud,
@@ -232,6 +250,14 @@ mod tests {
             crate::application::settings::DEFAULT_PROMPT
         );
         assert_eq!(cfg.max_nav_history, 20);
+        assert_eq!(
+            cfg.max_listening_history_records,
+            default_max_listening_history_records()
+        );
+        assert_eq!(
+            cfg.max_lyrics_cache_entries,
+            default_max_lyrics_cache_entries()
+        );
         assert!(cfg.check_updates_on_startup);
         assert!(cfg.check_dep_updates_on_startup);
         assert!(cfg.disabled_providers.is_empty());

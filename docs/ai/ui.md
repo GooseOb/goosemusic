@@ -45,7 +45,8 @@ buttons. `RadioData` is just a seed title plus the header thumbnail key. The loc
 `ViewKind::Stats(StatsData)` is opened from the palette's Views group or the
 Settings link. The page itself owns the selected period (presets plus a custom
 range), the range drafts, the open calendar, the hover index and
-the derived snapshot; only the on/off collection gate is a setting. `StatsAction`
+the derived snapshot; Settings owns the on/off collection gate and the
+listening-history record cap, whose field shows the stored record count. `StatsAction`
 messages carry a `PaneId`, so panes keep independent periods. Aggregation happens
 in update, is cached on the page and keyed by period, history revision and hour —
 `view()` only reads it.

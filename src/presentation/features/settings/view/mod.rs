@@ -147,6 +147,21 @@ pub(crate) fn view_settings(player: &MusicPlayer) -> Element<'_, Message, AppThe
         .spacing(theme::SPACING_MD)
         .into();
 
+    let listen_history = {
+        let row = text_input_row(
+            tr.direction,
+            tr.stats_history_limit_lbl,
+            &format!("{}", cfg.max_listening_history_records),
+            "20000",
+            |s| Message::SettingsChanged(SettingsChange::MaxListeningHistory(s)),
+        );
+        let used = text((tr.stats_history_used)(player.listen_history.records.len()))
+            .style(fg_secondary());
+        dir.column([row, used.into()])
+            .spacing(theme::SPACING_XS)
+            .into()
+    };
+
     let check_deps_on_startup = checkbox(player.config.check_dep_updates_on_startup)
         .label(tr.check_dep_updates_on_startup_lbl)
         .on_toggle(|b| Message::SettingsChanged(SettingsChange::CheckDepUpdatesOnStartup(b)))
@@ -186,6 +201,7 @@ pub(crate) fn view_settings(player: &MusicPlayer) -> Element<'_, Message, AppThe
                         .size(theme::TEXT_SIZE_SM)
                         .style(fg_secondary())
                         .into(),
+                    listen_history,
                     text_button(tr.stats_open)
                         .on_press(Message::NavigateTo(
                             player.session.focused,
