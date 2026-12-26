@@ -20,7 +20,7 @@ use crate::{
             styles::{
                 fg_secondary, fg_tab, icon_style_fg_muted, icon_style_fg_secondary, icon_style_tab,
             },
-            widgets::icon_button,
+            widgets::{icon_button, TruncatedText},
         },
     },
 };
@@ -59,14 +59,17 @@ pub(super) fn playlist_row<'a>(
     } else {
         icons::MUSIC_ICON
     };
+    let name = TruncatedText::new(name)
+        .style(fg_tab(interacting))
+        .align_x(dir.align());
     MouseArea::new(shared_row(
         player.strings.direction,
         [
             icons::icon(icon, theme::ICON_SIZE_MD)
                 .style(icon_style_tab(interacting))
                 .into(),
-            text(name).style(fg_tab(interacting)).into(),
-            dir.trailing(text(track_count).style(fg_secondary())),
+            name.into(),
+            text(track_count).style(fg_secondary()).into(),
         ]
         .into_iter(),
         background,
@@ -121,14 +124,18 @@ pub(super) fn server_playlist_row<'a>(
         text(entry.track_count).style(fg_secondary()).into()
     };
 
+    let name = TruncatedText::new(&entry.name)
+        .style(fg_tab(interacting))
+        .align_x(dir.align());
+
     MouseArea::new(shared_row(
         dir,
         [
             icons::icon(icons::MUSIC_ICON, theme::ICON_SIZE_MD)
                 .style(icon_style_tab(interacting))
                 .into(),
-            text(&entry.name).style(fg_tab(interacting)).into(),
-            dir.trailing(trailing),
+            name.into(),
+            trailing,
         ]
         .into_iter(),
         background,

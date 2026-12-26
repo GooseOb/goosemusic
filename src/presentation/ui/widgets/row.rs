@@ -4,7 +4,10 @@ use iced::{
     Color, Element, Length,
 };
 
-use super::button::{link_button, scope_button};
+use super::{
+    button::{link_button, scope_button},
+    TruncatedText,
+};
 use crate::{
     domain::library::Track,
     presentation::{
@@ -35,30 +38,27 @@ pub fn inner_row_layout<'a>(
     trailing: Element<'a, Message, AppTheme>,
 ) -> Row<'a, Message, AppTheme> {
     let align = dir.align();
-    dir.row(
-        [
-            leading,
-            thumbnail,
-            Column::with_children(
-                std::iter::once(
-                    text(title)
-                        .size(theme::TEXT_SIZE_MD)
-                        .width(Length::Fill)
-                        .align_x(align)
-                        .into(),
-                )
-                .chain(subtitle),
+    let title = Container::new(
+        Column::with_children(
+            std::iter::once(
+                TruncatedText::new(title)
+                    .size(theme::TEXT_SIZE_MD)
+                    .align_x(align)
+                    .into(),
             )
-            .spacing(theme::SPACING_2XS)
-            .align_x(align)
-            .into(),
-            trailing,
-        ]
-        .into_iter(),
+            .chain(subtitle),
+        )
+        .width(Length::Fill)
+        .spacing(theme::SPACING_2XS)
+        .align_x(align),
     )
-    .spacing(theme::SPACING_SM)
-    .align_y(alignment::Vertical::Center)
-    .padding([theme::SPACING_XS, theme::SPACING_SM])
+    .width(Length::Fill)
+    .align_x(align)
+    .clip(true);
+    dir.row([leading, thumbnail, title.into(), trailing].into_iter())
+        .spacing(theme::SPACING_SM)
+        .align_y(alignment::Vertical::Center)
+        .padding([theme::SPACING_XS, theme::SPACING_SM])
 }
 
 /// Wraps row content in a container with an optional fixed height and

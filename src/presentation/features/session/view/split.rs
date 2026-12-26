@@ -1,6 +1,6 @@
 use iced::{
     alignment,
-    widget::{text, Button, Column, Container, MouseArea, Space, Stack},
+    widget::{Button, Column, Container, MouseArea, Space, Stack},
     Element, Length,
 };
 
@@ -11,7 +11,7 @@ use crate::presentation::{
     theme::{self, AppTheme, Palette},
     ui::{
         styles::{button_style_nav, fg_secondary, icon_color},
-        widgets::or_space,
+        widgets::{or_space, TruncatedText},
     },
 };
 
@@ -110,10 +110,9 @@ fn view_pane_header(player: &MusicPlayer, pane: PaneId) -> Element<'_, Message, 
             Message::NavigateForward(pane),
         )
         .into(),
-        text(pane_title(player, pane))
+        TruncatedText::new(pane_title(player, pane))
             .size(theme::TEXT_SIZE_SM)
             .style(fg_secondary())
-            .width(Length::Fill)
             .align_x(dir.align())
             .into(),
         header_button(&p, true, icons::CLOSE_ICON, Message::ClosePane(pane)).into(),

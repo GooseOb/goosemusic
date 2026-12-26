@@ -15,6 +15,10 @@ auto-generated compare link below it.
 - Cached lyrics limit setting.
 - Stats entries limit setting.
 
+### Changed
+
+- Clipped titles in rows, playbar and sidebar. (Hover to see a tooltip with full title)
+
 ### Fixed
 
 - Selection is updated when any changes (add, delete, shuffle) are made in the tracklist.

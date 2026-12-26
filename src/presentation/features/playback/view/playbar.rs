@@ -16,7 +16,7 @@ use crate::{
             },
             widgets::{
                 icon_button, play_pause_button, playbar_toggle_button, subtitle_artists, thumbnail,
-                ProgressBar,
+                ProgressBar, TruncatedText,
             },
         },
     },
@@ -48,10 +48,13 @@ pub(crate) fn view_playbar<'a>(player: &'a MusicPlayer) -> Element<'a, Message, 
             .into()
     };
 
-    let children = std::iter::once(text(title).into())
+    let children = std::iter::once(TruncatedText::new(title).align_x(dir.align()).into())
         .chain(track.and_then(|t| subtitle_artists(player.session.focused, t, dir)));
 
-    let track_info = Column::with_children(children).spacing(theme::SPACING_XXS);
+    let track_info = Column::with_children(children)
+        .width(Length::Fill)
+        .spacing(theme::SPACING_XXS)
+        .align_x(dir.align());
 
     let elapsed_text = time_text((player.playback_progress() * player.duration) as u32);
     let total_text = time_text(player.duration as u32);
@@ -121,6 +124,7 @@ pub(crate) fn view_playbar<'a>(player: &'a MusicPlayer) -> Element<'a, Message, 
                 Container::new(track_info)
                     .width(theme::PLAYBAR_TRACK_INFO_WIDTH)
                     .align_x(dir.align())
+                    .clip(true)
                     .into(),
                 like_btn.into(),
                 Container::new(elapsed_text).into(),

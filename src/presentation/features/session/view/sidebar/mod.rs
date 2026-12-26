@@ -38,6 +38,7 @@ fn shared_row<'a>(
 ) -> Container<'a, Message, AppTheme> {
     Container::new(
         dir.row(children)
+            .width(Length::Fill)
             .spacing(theme::SPACING_MD)
             .align_y(alignment::Vertical::Center),
     )

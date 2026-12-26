@@ -21,7 +21,7 @@ use crate::{
             styles::fg_secondary,
             widgets::{
                 empty_state, inner_row_layout, leading_number, thumbnail, toggle_bookmark_button,
-                track_row, view_track_list, RightClickArea,
+                track_row, view_track_list, RightClickArea, TruncatedText,
             },
         },
     },
@@ -110,6 +110,7 @@ fn card_row<'a>(
     item: &Card,
 ) -> Element<'a, Message, AppTheme> {
     let p = &player.app_theme.palette;
+    let dir = player.strings.direction;
     let thumb = player.thumbnail_index.get(item.provider, &item.id);
     let leading = leading_number(index);
     let thumb = thumbnail(theme::THUMBNAIL_SIZE, thumb);
@@ -117,18 +118,12 @@ fn card_row<'a>(
     let toggle = toggle_bookmark_button(saved)
         .on_press(Message::ToggleLibrarySave(item.clone()))
         .into();
-    let subtitle_el = text(subtitle)
+    let subtitle_el = TruncatedText::new(subtitle)
         .size(theme::TEXT_SIZE_SM)
         .style(fg_secondary())
+        .align_x(dir.align())
         .into();
-    let main = inner_row_layout(
-        player.strings.direction,
-        leading,
-        thumb,
-        title,
-        Some(subtitle_el),
-        toggle,
-    );
+    let main = inner_row_layout(dir, leading, thumb, title, Some(subtitle_el), toggle);
     let is_hovered = player.drag.is_hovered_card(item);
     let is_dragging_this = matches!(
         player.drag.pressed,

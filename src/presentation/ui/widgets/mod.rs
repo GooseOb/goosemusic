@@ -12,6 +12,7 @@ mod spinner;
 mod thumbnail;
 mod track_list;
 mod track_page;
+mod truncated_text;
 
 pub use button::*;
 pub use card::*;
@@ -30,3 +31,4 @@ pub(crate) use track_list::{
 pub(crate) use track_page::{
     browse_meta, track_page_header, view_track_page, PageThumbnail, PageTitle, TrackPage,
 };
+pub use truncated_text::TruncatedText;
