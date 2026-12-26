@@ -752,6 +752,15 @@ impl DragState {
     pub fn forget_pane(&mut self, pane: PaneId) {
         self.pane_focus.remove(&pane);
         self.lyric_focus.remove(&pane);
+        let pressed_here = match self.pressed.as_ref().map(|pd| &pd.what) {
+            Some(Pressed::Track(pos)) => pos.pane == pane,
+            Some(Pressed::Card(_, Some(pressed_pane))) => *pressed_pane == pane,
+            _ => false,
+        };
+        let dragged_here = self.dragged.as_ref().is_some_and(|(p, _)| *p == pane);
+        if pressed_here || dragged_here {
+            self.stop();
+        }
     }
 
     /// Clear a hovered track without disturbing an unrelated card hover.
@@ -898,6 +907,49 @@ mod tests {
         drag.forget_pane(0);
         assert_eq!(drag.recall_lyric_focus(0), None);
         assert_eq!(drag.recall_lyric_focus(1), Some(2));
+    }
+
+    #[test]
+    fn forgetting_a_pane_drops_a_drag_that_refers_to_it() {
+        use crate::{
+            domain::catalog::ProviderId,
+            infrastructure::data::library::LibraryItem,
+            presentation::model::interaction::{DragState, ListPos, Pressed, PressedDrag},
+        };
+        let card = Card::new(LibraryItem {
+            kind: LibraryKind::Album,
+            id: "id".into(),
+            title: "T".into(),
+            thumbnail: String::new(),
+            provider: ProviderId::YouTube,
+            url: String::new(),
+        });
+        let press = |what| PressedDrag {
+            what,
+            origin: iced::Point::ORIGIN,
+        };
+
+        let mut drag = DragState {
+            pressed: Some(press(Pressed::Track(ListPos::new(3, 1)))),
+            dragged: Some((1, vec![3])),
+            ..DragState::default()
+        };
+        drag.forget_pane(2);
+        assert!(drag.pressed.is_some());
+        assert!(drag.dragged.is_some());
+        drag.forget_pane(1);
+        assert!(drag.pressed.is_none());
+        assert!(drag.dragged.is_none());
+
+        drag.pressed = Some(press(Pressed::Card(card.clone(), Some(1))));
+        drag.forget_pane(0);
+        assert!(drag.pressed.is_some());
+        drag.forget_pane(1);
+        assert!(drag.pressed.is_none());
+
+        drag.pressed = Some(press(Pressed::Card(card, None)));
+        drag.forget_pane(1);
+        assert!(drag.pressed.is_some());
     }
 
     /// A card menu over a library item, which is how every host builds it.

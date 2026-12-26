@@ -148,6 +148,9 @@ impl MusicPlayer {
 
     pub fn cycle_search_provider(&mut self, pane: PaneId, dir: isize) {
         let list = crate::infrastructure::providers::searchable();
+        if list.is_empty() {
+            return;
+        }
         let cur = list
             .iter()
             .position(|&p| p == self.pane(pane).search_provider)
@@ -171,6 +174,9 @@ impl MusicPlayer {
         let pane = self.pane(pane_id);
         let provider = pane.search_provider;
         let scopes = provider.supported_scopes();
+        if scopes.is_empty() {
+            return;
+        }
         let cur = scopes
             .iter()
             .position(|&s| s == pane.search_scope)
@@ -467,8 +473,8 @@ impl MusicPlayer {
 mod tests {
     use super::*;
     use crate::{
-        domain::catalog::{ProviderId, SearchScope},
-        infrastructure::data::{config, library::LibraryKind},
+        domain::catalog::{CustomProviderKind, ProviderId, SearchScope},
+        infrastructure::data::{config, custom_providers, library::LibraryKind},
     };
 
     fn player() -> MusicPlayer {
@@ -561,6 +567,38 @@ mod tests {
         assert_eq!(search.tab.card_count(), Some(11), "page appended in place");
         assert!(search.exhausted, "a short page ends the search");
         assert!(!search.append_in_flight);
+    }
+
+    #[test]
+    fn cycling_providers_without_a_searchable_provider_is_a_no_op() {
+        let mut p = player();
+        let pane = p.session.focused;
+        let _registry = custom_providers::test_registry();
+        let mut disabled = ProviderId::builtin_all().to_vec();
+        disabled.extend(
+            custom_providers::all()
+                .into_iter()
+                .map(|provider| ProviderId::Custom(provider.kind(), provider.id)),
+        );
+        providers::set_disabled_providers(disabled);
+        let provider = p.pane(pane).search_provider;
+
+        p.cycle_search_provider(pane, 1);
+
+        assert_eq!(p.pane(pane).search_provider, provider);
+        providers::set_disabled_providers(Vec::new());
+    }
+
+    #[test]
+    fn cycling_scopes_without_a_supported_scope_is_a_no_op() {
+        let mut p = player();
+        let pane = p.session.focused;
+        p.pane_mut(pane).search_provider = ProviderId::Custom(CustomProviderKind::S3, 1);
+        let scope = p.pane(pane).search_scope;
+
+        p.cycle_search_scope(pane, 1);
+
+        assert_eq!(p.pane(pane).search_scope, scope);
     }
 
     #[test]

@@ -541,12 +541,17 @@ impl SetFieldId {
     pub fn message(self, value: &str, player: &MusicPlayer) -> Option<Message> {
         let value = value.trim();
         match self {
-            Self::Volume => value.parse::<f32>().ok().map(|v| {
-                Message::SetVolume(
-                    (clamp_to_bounds(f64::from(v), self.bounds().expect("volume bounds")) as f32)
-                        / 100.0,
-                )
-            }),
+            Self::Volume => value
+                .parse::<f32>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .map(|v| {
+                    Message::SetVolume(
+                        (clamp_to_bounds(f64::from(v), self.bounds().expect("volume bounds"))
+                            as f32)
+                            / 100.0,
+                    )
+                }),
             Self::SeekTo => {
                 let secs = parse_time(value)?;
                 (player.duration > 0.0 && player.duration.is_finite())
@@ -723,6 +728,12 @@ mod tests {
         assert!((clamp_to_bounds(-5.0, SetFieldId::Volume.bounds().unwrap()) - 0.0).abs() < 0.001);
         assert!(SetFieldId::SeekTo.message("bad", &player).is_none());
         assert!(SetFieldId::Theme.message("purple", &player).is_none());
+        for value in ["nan", "inf", "-inf"] {
+            assert!(
+                SetFieldId::Volume.message(value, &player).is_none(),
+                "volume <- {value}"
+            );
+        }
     }
 
     #[test]

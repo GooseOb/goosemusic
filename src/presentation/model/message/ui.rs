@@ -347,7 +347,15 @@ impl Message {
             | Message::Scrolled(ScrollTarget::Cards(pane) | ScrollTarget::CardRow(pane, _), _) => {
                 Some(*pane)
             }
-            Message::Scrolled(ScrollTarget::Tracks(pane), _)
+            Message::RefreshServerPlaylistView(pane)
+            | Message::RenameServerPlaylist(pane, _)
+            | Message::LyricsLineClicked(pane, _)
+            | Message::DragPress(interaction::Pressed::Card(_, Some(pane))) => Some(*pane),
+            Message::ContextMenuAddToQueue(pane, _)
+            | Message::ContextMenuAddToTrashbin(pane, _)
+            | Message::ContextMenuRemoveFromTrashbin(pane, _)
+            | Message::ContextMenuRemoveFromList(pane, _)
+            | Message::Scrolled(ScrollTarget::Tracks(pane), _)
             | Message::OpenTrackListSearch(pane) => is_main_pane(*pane).then_some(*pane),
             Message::DragPress(interaction::Pressed::Track(pos))
             | Message::TrackRightClicked(pos, _)
@@ -391,23 +399,32 @@ mod tests {
         },
     };
 
+    fn library_item() -> crate::infrastructure::data::library::LibraryItem {
+        crate::infrastructure::data::library::LibraryItem {
+            kind: crate::infrastructure::data::library::LibraryKind::Playlist,
+            id: String::new(),
+            title: String::new(),
+            thumbnail: String::new(),
+            provider: ProviderId::YouTube,
+            url: String::new(),
+        }
+    }
+
     fn card_target() -> crate::presentation::model::view_data::CardMenuTarget {
         crate::presentation::model::view_data::CardMenuTarget::new(std::sync::Arc::new(
-            crate::infrastructure::data::library::LibraryItem {
-                kind: crate::infrastructure::data::library::LibraryKind::Playlist,
-                id: String::new(),
-                title: String::new(),
-                thumbnail: String::new(),
-                provider: ProviderId::YouTube,
-                url: String::new(),
-            },
+            library_item(),
         ))
+    }
+
+    fn card() -> crate::infrastructure::data::library::Card {
+        crate::infrastructure::data::library::Card::new(library_item())
     }
 
     /// Every pane-scoped message must report its pane so the dispatcher can
     /// drop actions for closed panes. Extend this list when adding a
     /// `PaneId`-carrying variant.
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn pane_scoped_messages_report_their_pane() {
         let pane = 7;
         let pos = ListPos::new(0, pane);
@@ -482,6 +499,14 @@ mod tests {
                 pane,
                 crate::presentation::features::operation::ListGeometry::default(),
             ),
+            Message::RefreshServerPlaylistView(pane),
+            Message::RenameServerPlaylist(pane, String::new()),
+            Message::LyricsLineClicked(pane, 0.0),
+            Message::ContextMenuAddToQueue(pane, vec![0]),
+            Message::ContextMenuAddToTrashbin(pane, vec![0]),
+            Message::ContextMenuRemoveFromTrashbin(pane, vec![0]),
+            Message::ContextMenuRemoveFromList(pane, vec![0]),
+            Message::DragPress(Pressed::Card(card(), Some(pane))),
             Message::DragPress(Pressed::Track(pos)),
             Message::TrackRightClicked(pos, Point::ORIGIN),
             Message::PlayTrackAt(pos),
@@ -521,5 +546,25 @@ mod tests {
         assert_eq!(Message::Tick.pane(), None);
         // The sidebar's library list is not pane-scoped either.
         assert_eq!(scrolled(ScrollTarget::Library).pane(), None);
+        for virtual_pane in [QUEUE_PANE_ID, RECENT_PANE_ID] {
+            assert_eq!(
+                Message::ContextMenuAddToQueue(virtual_pane, vec![0]).pane(),
+                None
+            );
+            assert_eq!(
+                Message::ContextMenuAddToTrashbin(virtual_pane, vec![0]).pane(),
+                None
+            );
+            assert_eq!(
+                Message::ContextMenuRemoveFromTrashbin(virtual_pane, vec![0]).pane(),
+                None
+            );
+            assert_eq!(
+                Message::ContextMenuRemoveFromList(virtual_pane, vec![0]).pane(),
+                None
+            );
+        }
+        // A sidebar card press has no pane of its own.
+        assert_eq!(Message::DragPress(Pressed::Card(card(), None)).pane(), None);
     }
 }

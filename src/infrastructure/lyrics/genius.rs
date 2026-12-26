@@ -458,7 +458,7 @@ fn containers(html: &str) -> Vec<&str> {
     const MARKER: &str = "data-lyrics-container=\"true\"";
     let mut out = Vec::new();
     let mut search = 0;
-    while let Some(found) = html[search..].find(MARKER) {
+    while let Some(found) = html.get(search..).and_then(|rest| rest.find(MARKER)) {
         let marker = search + found;
         let Some(tag_end) = html[marker..].find('>').map(|i| marker + i + 1) else {
             break;
@@ -675,6 +675,16 @@ mod tests {
         let lines = html_to_lines(blocks[0]);
         assert_eq!(lines, vec!["First", "Secondnesteddeep"]);
         assert_eq!(html_to_lines(blocks[1]), vec!["[Chorus]", "Line"]);
+    }
+
+    #[test]
+    fn containers_stop_at_a_truncated_block() {
+        let html = concat!(
+            r#"<div data-lyrics-container="true">a</div>"#,
+            r#"<div data-lyrics-container="true">b</div"#,
+        );
+        assert_eq!(containers(html), vec!["a", "b"]);
+        assert!(containers(r#"<div data-lyrics-container="true">open"#).is_empty());
     }
 
     #[test]
