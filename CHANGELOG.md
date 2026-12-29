@@ -10,6 +10,10 @@ auto-generated compare link below it.
 
 ## [Unreleased]
 
+### Fixed
+
+- Missing artist thumbnail when saving to library after navigating via "go to artist" or a click on track's author.
+
 ## [1.9.3] - 2026-12-26
 
 ### Added

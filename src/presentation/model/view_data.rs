@@ -307,7 +307,12 @@ impl ViewKind {
                 provider: a.source,
                 id: &a.id,
                 title: &a.name,
-                thumbnail: &a.thumbnail,
+                thumbnail: a
+                    .thumbnail
+                    .is_empty()
+                    .then_some(a.page.header.as_ref())
+                    .flatten()
+                    .map_or(&a.thumbnail, |h| &h.image),
                 url: &a.url,
             }),
             ViewKind::Album(r) => Some(CardRef {

@@ -329,7 +329,7 @@ impl crate::presentation::model::MusicPlayer {
                 name,
                 source,
                 url,
-            } => self.open_artist(pane, Some(&id), &name, source, &url),
+            } => self.open_artist(pane, Some(id), name, source, url, String::new()),
             Message::ArtistSectionProviderChanged(pane, section, provider) => {
                 self.handle_artist_section_provider_changed(pane, section, provider);
                 Task::none()

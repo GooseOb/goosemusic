@@ -57,8 +57,7 @@ fn track_key(artist: &str, title: &str) -> String {
 fn str_field(v: &serde_json::Value, key: &str) -> String {
     v.get(key)
         .and_then(|x| x.as_str())
-        .unwrap_or_default()
-        .to_string()
+        .map_or_else(String::new, str::to_owned)
 }
 
 fn image_url(v: &serde_json::Value) -> String {
@@ -92,8 +91,7 @@ fn raw_image_url(v: &serde_json::Value) -> String {
         .iter()
         .filter_map(|i| i.get("#text").and_then(|t| t.as_str()))
         .find(|t| !t.is_empty())
-        .unwrap_or_default()
-        .to_string()
+        .map_or_else(String::new, str::to_owned)
 }
 
 fn listeners(v: &serde_json::Value) -> u64 {
@@ -769,11 +767,7 @@ pub fn radio_song(id: &str) -> Result<Vec<Track>> {
                 .and_then(|n| n.as_str())
                 .unwrap_or_default()
                 .to_string();
-            let page = t
-                .get("url")
-                .and_then(|u| u.as_str())
-                .unwrap_or_default()
-                .to_string();
+            let page = str_field(t, "url");
             let artists = credited_artists(&track_artist);
             Track::from_provider_artists(
                 ProviderId::LastFm,
@@ -815,11 +809,7 @@ pub fn radio_artist(id: &str) -> Result<Vec<Track>> {
                             .take(7)
                             .map(|t| {
                                 let title = str_field(t, "name");
-                                let page = t
-                                    .get("url")
-                                    .and_then(|u| u.as_str())
-                                    .unwrap_or_default()
-                                    .to_string();
+                                let page = str_field(t, "url");
                                 Track::from_provider(
                                     ProviderId::LastFm,
                                     track_key(name, &title),

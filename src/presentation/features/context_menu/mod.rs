@@ -188,7 +188,14 @@ impl MusicPlayer {
             return Task::none();
         };
         if matches!(target, ViewKind::Artist(_)) {
-            return self.open_artist(pane, Some(card.id), card.title, card.provider, card.url);
+            return self.open_artist(
+                pane,
+                Some(card.id.to_owned()),
+                card.title.to_owned(),
+                card.provider,
+                card.url.to_owned(),
+                card.thumbnail.to_owned(),
+            );
         }
         self.handle_browse(pane, target, card.provider)
     }
@@ -296,10 +303,11 @@ impl MusicPlayer {
             .unwrap_or_default();
         self.open_artist(
             pane,
-            menu.track.provider_artist_id(provider),
-            menu.track.primary_artist(),
+            menu.track.provider_artist_id(provider).map(str::to_owned),
+            menu.track.primary_artist().to_owned(),
             provider,
-            &url,
+            url,
+            String::new(),
         )
     }
 

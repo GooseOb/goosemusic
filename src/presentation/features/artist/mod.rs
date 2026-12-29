@@ -35,31 +35,35 @@ impl MusicPlayer {
     /// Open the artist page for `id` (or resolve `name` when `id` is `None`)
     /// on `source`. `url` is the artist's public page, kept so the page can be
     /// saved to the library with it; pass `""` when it isn't known.
+    /// `thumbnail` is the originating card's artwork, kept for the same
+    /// library save; pass `""` when there is none (e.g. Go to artist from a
+    /// track) — the fetched header image then supplies it (see
+    /// `ViewKind::card_ref`).
     pub fn open_artist(
         &mut self,
-        pane: PaneId,
-        id: Option<&str>,
-        name: &str,
+        pane_id: PaneId,
+        id: Option<String>,
+        name: String,
         source: ProviderId,
-        url: &str,
+        url: String,
+        thumbnail: String,
     ) -> Task<Message> {
+        let page = Box::new(id.as_ref().map_or_else(
+            || ArtistPageState::loading_for(source),
+            |id| ArtistPageState::new(source, id),
+        ));
         let kind = ViewKind::Artist(ArtistEntry {
-            url: url.to_string(),
-            // Known only when the page was reached from a card that carried it;
-            // `ArtistIdResolved` fills in the page itself.
-            thumbnail: String::new(),
-            id: id.unwrap_or_default().to_string(),
-            name: name.to_string(),
+            url,
+            thumbnail,
+            id: id.unwrap_or_default(),
+            name: name.clone(),
             source,
-            page: Box::new(match id {
-                Some(id) => ArtistPageState::new(source, id),
-                None => ArtistPageState::loading_for(source),
-            }),
+            page,
         });
         // Popular tracks render from the view's track list; keep it in the
         // Loading state until they arrive instead of an empty "Nothing here".
         let nav_task = self.push_new_view(
-            pane,
+            pane_id,
             ViewData {
                 kind,
                 content: LoadState::Loading,
@@ -67,20 +71,26 @@ impl MusicPlayer {
             },
         );
         let rid = self.request_ids.next();
-        self.view_data_in_mut(pane).request_id = rid;
-        self.notify((self.strings.opening_artist)(name));
+        self.view_data_in_mut(pane_id).request_id = rid;
+        self.notify((self.strings.opening_artist)(&name));
 
-        // Source: everything it can serve. YouTube answers in one request;
-        // SoundCloud runs all five endpoints concurrently.
-        self.load_artist_page(pane, rid, name, source, ArtistDataKind::ALL);
         // Companion headers (e.g. SoundCloud followers or a Last.fm bio on
         // a YouTube artist page) — one cheap header-only request per other
         // header-capable provider, so the header picker switches request-free.
         for provider in providers::header_providers() {
             if provider != source {
-                self.load_artist_page(pane, rid, name, provider, &[ArtistDataKind::Header]);
+                self.load_artist_page(
+                    pane_id,
+                    rid,
+                    name.clone(),
+                    provider,
+                    &[ArtistDataKind::Header],
+                );
             }
         }
+        // Source: everything it can serve. YouTube answers in one request;
+        // SoundCloud runs all five endpoints concurrently.
+        self.load_artist_page(pane_id, rid, name, source, ArtistDataKind::ALL);
         nav_task
     }
 
@@ -92,7 +102,7 @@ impl MusicPlayer {
         &mut self,
         pane: PaneId,
         rid: u64,
-        name: &str,
+        name: String,
         provider: ProviderId,
         kinds: &'static [ArtistDataKind],
     ) {
@@ -102,7 +112,6 @@ impl MusicPlayer {
             };
             entry.page.provider_ids.get(&provider).cloned()
         };
-        let name = name.to_string();
         let not_found = self.strings.could_not_find_on;
         let provider_name = self.strings.provider(provider);
         let tx = self.result_tx.clone();
@@ -207,7 +216,7 @@ impl MusicPlayer {
         // A fresh attempt must be allowed to toast its own failure.
         self.artist_error_dedup = None;
         let rid = self.slot_request_id(pane);
-        self.load_artist_page(pane, rid, &name, provider, section_kind.data_kinds());
+        self.load_artist_page(pane, rid, name, provider, section_kind.data_kinds());
     }
 
     /// Cache a freshly resolved per-provider artist id on the page that
@@ -377,7 +386,7 @@ impl MusicPlayer {
             return;
         }
         let rid = self.slot_request_id(pane);
-        self.load_artist_page(pane, rid, &name, provider, &[ArtistDataKind::Header]);
+        self.load_artist_page(pane, rid, name, provider, &[ArtistDataKind::Header]);
     }
 
     /// Seed thumbnail downloads for the artist header and all card rows of
