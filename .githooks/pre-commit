@@ -48,7 +48,7 @@ if [ "$rust_changed" -eq 1 ]; then
 	cargo +nightly fmt --check
 
 	echo "pre-commit: clippy"
-	cargo clippy --all-targets --quiet
+	cargo clippy --all-targets --quiet -- -D warnings
 
 	echo "pre-commit: tests"
 	cargo test --locked --quiet

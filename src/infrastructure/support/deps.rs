@@ -350,7 +350,7 @@ pub(crate) fn cookie_args() -> Vec<String> {
 /// environment is process-global, so this is a global cache read by
 /// [`crate::domain::catalog::ProviderId::capabilities`] to decide whether a source is
 /// searchable / streamable / downloadable right now.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DepAvailability {
     pub yt_dlp: bool,
 }
@@ -364,10 +364,21 @@ pub fn availability() -> DepAvailability {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Replace the cached availability (called by [`detect_missing`]).
+/// Replace the cached availability (called by [`detect_missing`]) and rebuild
+/// the offered provider lists when capabilities change with it.
 pub fn set_availability(a: DepAvailability) {
-    if let Ok(mut slot) = AVAILABILITY.write() {
-        *slot = a;
+    let changed = {
+        let mut slot = AVAILABILITY
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let changed = *slot != a;
+        if changed {
+            *slot = a;
+        }
+        changed
+    };
+    if changed {
+        crate::infrastructure::providers::refresh_provider_lists();
     }
 }
 

@@ -87,8 +87,9 @@ thread_local! {
 }
 
 /// Rebuild the offered lists. The one refresh point for anything they derive
-/// from: the disabled set (via [`set_disabled_providers`]) and the custom-server
-/// registry (via `custom_providers::set_registry`).
+/// from: the disabled set (via [`set_disabled_providers`]), tool availability
+/// (via `deps::set_availability`) and the custom-server registry (via
+/// `custom_providers::set_registry`).
 pub fn refresh_provider_lists() {
     write_offered(Some(build_offered_lists()));
 }

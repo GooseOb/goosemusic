@@ -189,9 +189,10 @@ radio.
 checkbox. A switched-off provider is only hidden from the *offered* lists —
 `providers::all`/`searchable`/`defaultable`/`header_providers` are snapshotted in
 a process-global cache (`OFFERED_LISTS`) rebuilt by
-`providers::refresh_provider_lists`, which both `set_disabled_providers` and the
-custom-registry sync (`custom_providers::set_registry`) call, so the render path
-clones a ready list instead of re-deriving it per frame. The artist page's section
+`providers::refresh_provider_lists`, which `set_disabled_providers`, dependency
+availability changes (`deps::set_availability`) and the custom-registry sync
+(`custom_providers::set_registry`) call, so the render path clones a ready list
+instead of re-deriving it per frame. The artist page's section
 pickers filter live instead (`ArtistSectionKind::providers(source)` drops
 switched-off providers but keeps `source`, the page's entry provider, so an open
 page still names it). `providers::known` still enumerates everything (built-ins +

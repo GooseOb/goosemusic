@@ -559,6 +559,26 @@ mod tests {
     }
 
     #[test]
+    fn offered_lists_follow_dependency_availability() {
+        let _guard = lock();
+        let before = crate::infrastructure::support::deps::availability();
+        crate::infrastructure::support::deps::set_availability(
+            crate::infrastructure::support::deps::DepAvailability { yt_dlp: false },
+        );
+        let without = providers::defaultable();
+        crate::infrastructure::support::deps::set_availability(
+            crate::infrastructure::support::deps::DepAvailability { yt_dlp: true },
+        );
+        let with = providers::defaultable();
+        crate::infrastructure::support::deps::set_availability(before);
+
+        assert!(!without.contains(&ProviderId::YouTube));
+        assert!(!without.contains(&ProviderId::SoundCloud));
+        assert!(with.contains(&ProviderId::YouTube));
+        assert!(with.contains(&ProviderId::SoundCloud));
+    }
+
+    #[test]
     fn resetting_defaults_switches_every_provider_back_on() {
         let _guard = lock();
         let mut player = player();

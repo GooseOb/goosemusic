@@ -13,6 +13,7 @@ auto-generated compare link below it.
 ### Fixed
 
 - Missing artist thumbnail when saving to library after navigating via "go to artist" or a click on track's author.
+- Missing YouTube and SoundCloud in the initial default providers picker state.
 
 ## [1.9.3] - 2026-12-26
 
