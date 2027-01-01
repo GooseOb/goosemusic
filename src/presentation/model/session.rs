@@ -226,15 +226,12 @@ impl SessionState {
     pub fn load_migrated() -> Self {
         // Tests never read the live session: they would depend on whatever the
         // running app left there (which queue tab was open, how many panes, …).
-        let raw = if cfg!(test) {
-            None
-        } else {
-            crate::infrastructure::data::read_store_text(&Self::path())
-        };
-        let Some(raw) = raw else {
-            return Self::default();
-        };
-        Self::from_json(&raw).unwrap_or_default()
+        (!cfg!(test))
+            .then(|| crate::infrastructure::data::read_store_text(&Self::path()))
+            .flatten()
+            .as_deref()
+            .and_then(Self::from_json)
+            .unwrap_or_else(Self::default)
     }
 }
 

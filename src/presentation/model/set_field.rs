@@ -87,12 +87,7 @@ impl SetOption {
         } else {
             strings.pal_set_off
         }));
-        self.accent = Some(if on {
-            RowAccent::OnDetail
-        } else {
-            RowAccent::OffDetail
-        });
-        self
+        self.label_state(on)
     }
 }
 

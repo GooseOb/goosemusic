@@ -229,15 +229,11 @@ impl SplitNode {
     }
 
     pub fn split_leaf(&mut self, id: PaneId, new_id: PaneId, dir: SplitDir) -> bool {
+        let first = Box::new(SplitNode::Leaf(id));
+        let second = Box::new(SplitNode::Leaf(new_id));
         let node = match dir {
-            SplitDir::Vertical => SplitNode::Column {
-                first: Box::new(SplitNode::Leaf(id)),
-                second: Box::new(SplitNode::Leaf(new_id)),
-            },
-            SplitDir::Horizontal => SplitNode::Row {
-                first: Box::new(SplitNode::Leaf(id)),
-                second: Box::new(SplitNode::Leaf(new_id)),
-            },
+            SplitDir::Vertical => SplitNode::Column { first, second },
+            SplitDir::Horizontal => SplitNode::Row { first, second },
         };
         self.replace_leaf(id, node)
     }
