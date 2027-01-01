@@ -1213,7 +1213,9 @@ mod tests {
             })
             .collect();
         if let ViewKind::Search(search) = &mut p.view_data_mut().kind {
-            search.tab = SearchTab::Albums(cards);
+            search.tab = crate::infrastructure::support::load_state::LoadState::Ready(
+                SearchTab::Albums(cards),
+            );
         }
         p
     }

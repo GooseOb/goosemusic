@@ -117,9 +117,9 @@ completing, an error being recorded) arrive as pushed
 Results are delivered by push.
 
 Results carry a request id (`rid`) and are routed to the requesting pane's slot
-by `slot_for_request`, which scans all panes. `SearchResultsAppend(rid, tracks,
-tab)` syncs in place (track tabs extend their list, card tabs extend theirs via
-`SearchTab::append_cards`); "Load More" disappears once a page returns fewer than
+by `slot_for_request`, which scans all panes. `SearchResults(rid, tab)` installs
+`tab` into the view's `LoadState<SearchTab>`, and `SearchResultsAppend(rid, tab)`
+extends it in place via `SearchTab::append_page`; "Load More" disappears once a page returns fewer than
 `SEARCH_PAGE_SIZE` rows, and on card tabs whose provider can't offset
 (`ProviderId::pages_cards`).
 

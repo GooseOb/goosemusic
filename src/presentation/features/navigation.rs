@@ -1,5 +1,5 @@
 use crate::{
-    domain::{catalog::SearchScope, library::Track},
+    domain::library::Track,
     presentation::{
         model::{
             interaction::ListPos,
@@ -29,7 +29,7 @@ impl MusicPlayer {
 
     pub(super) fn sync_search_scope(&mut self, pane: PaneId) {
         if let ViewKind::Search(s) = &self.view_data_in(pane).kind {
-            let scope = SearchScope::from(&s.tab);
+            let scope = s.scope;
             self.pane_mut(pane).search_scope = scope;
         }
     }
@@ -75,7 +75,7 @@ impl MusicPlayer {
     }
 
     pub(crate) fn sync_downloads_view(&mut self, pane: PaneId) {
-        if matches!(self.view_data_in(pane).kind, ViewKind::Downloads) {
+        if matches!(self.view_data_in(pane).kind, ViewKind::Downloads(_)) {
             let tracks: Vec<_> = self
                 .download_registry
                 .tracks()
@@ -105,7 +105,7 @@ impl MusicPlayer {
 
     fn sync_downloads_views(&mut self) {
         for pane in self.pane_ids_unsorted() {
-            if matches!(self.view_data_in(pane).kind, ViewKind::Downloads) {
+            if matches!(self.view_data_in(pane).kind, ViewKind::Downloads(_)) {
                 self.sync_downloads_view(pane);
                 self.seed_active_view_thumbnails(pane);
             }
@@ -667,8 +667,7 @@ mod tests {
         };
         let _ = p.process_result(BackendResult::SearchResults(
             rid,
-            vec![track],
-            crate::infrastructure::providers::SearchTab::Songs,
+            crate::infrastructure::providers::SearchTab::Songs(vec![track]),
         ));
 
         // The active (Playlist) slot must be untouched.

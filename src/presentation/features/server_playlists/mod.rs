@@ -200,6 +200,7 @@ impl MusicPlayer {
             provider,
             thumbnail,
             url: String::new(),
+            tracks: LoadState::Loading,
         });
         let task = self.handle_browse(pane, &kind, provider);
         if play {
@@ -223,7 +224,9 @@ impl MusicPlayer {
         let rid = self.request_ids.next();
         providers::invalidate_server_playlist(provider, &id);
         let view = self.view_data_in_mut(pane);
-        view.content = LoadState::Loading;
+        if let Some(state) = view.load_state_mut() {
+            *state = LoadState::Loading;
+        }
         view.request_id = rid;
         let tx = self.result_tx.clone();
         std::thread::spawn(move || match providers::browse(provider, &id, "playlist") {

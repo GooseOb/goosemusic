@@ -52,7 +52,7 @@ pub(super) fn sidebar_nav_item<'a>(
     let is_active = player.focused_pane().view_data().same_kind(&target);
     let icon_name: &[u8] = match target.kind {
         ViewKind::Home(_) => icons::HOME_ICON,
-        ViewKind::Downloads => icons::DOWNLOAD_ICON,
+        ViewKind::Downloads(_) => icons::DOWNLOAD_ICON,
         ViewKind::Trashbin => icons::DELETE_ICON,
         ViewKind::Settings => icons::SETTINGS_ICON,
         _ => icons::MUSIC_ICON,

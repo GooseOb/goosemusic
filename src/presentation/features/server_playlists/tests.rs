@@ -75,6 +75,7 @@ fn player_with_playlist_of(
             provider,
             thumbnail: String::new(),
             url: String::new(),
+            tracks: crate::infrastructure::support::load_state::LoadState::Loading,
         }),
         ..Default::default()
     };

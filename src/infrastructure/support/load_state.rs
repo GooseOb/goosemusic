@@ -16,4 +16,18 @@ impl<T, E> LoadState<T, E> {
     pub fn is_loading(&self) -> bool {
         matches!(self, Self::Loading)
     }
+
+    pub fn as_ready(&self) -> Option<&T> {
+        match self {
+            Self::Ready(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    pub fn as_ready_mut(&mut self) -> Option<&mut T> {
+        match self {
+            Self::Ready(value) => Some(value),
+            _ => None,
+        }
+    }
 }

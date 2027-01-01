@@ -943,6 +943,7 @@ mod tests {
                 provider: ProviderId::Custom(CustomProviderKind::S3, 8),
                 thumbnail: String::new(),
                 url: String::new(),
+                tracks: crate::infrastructure::support::load_state::LoadState::Loading,
             }),
             ..Default::default()
         };

@@ -58,6 +58,7 @@ impl MusicPlayer {
             id: id.unwrap_or_default(),
             name: name.clone(),
             source,
+            popular: LoadState::Loading,
             page,
         });
         // Popular tracks render from the view's track list; keep it in the
@@ -66,7 +67,6 @@ impl MusicPlayer {
             pane_id,
             ViewData {
                 kind,
-                content: LoadState::Loading,
                 ..Default::default()
             },
         );
@@ -211,7 +211,9 @@ impl MusicPlayer {
             return;
         }
         if section_kind == ArtistSectionKind::Popular {
-            slot.content = LoadState::Loading;
+            if let Some(state) = slot.load_state_mut() {
+                *state = LoadState::Loading;
+            }
         }
         // A fresh attempt must be allowed to toast its own failure.
         self.artist_error_dedup = None;
@@ -319,8 +321,10 @@ impl MusicPlayer {
         artist_page.fail_section(provider, kind, &reason);
         let popular_failed = kind == ArtistDataKind::Popular
             && artist_page.section(ArtistSectionKind::Popular).provider == Some(provider);
-        if popular_failed && slot.content.is_loading() {
-            slot.content = LoadState::Failed(reason.clone());
+        if popular_failed && slot.load_state().is_some_and(LoadState::is_loading) {
+            if let Some(state) = slot.load_state_mut() {
+                *state = LoadState::Failed(reason.clone());
+            }
         }
         let dedup = Some((rid, provider));
         if self.artist_error_dedup != dedup {

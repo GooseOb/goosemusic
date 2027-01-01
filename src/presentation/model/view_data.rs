@@ -1,10 +1,14 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    domain::{catalog::ProviderId, library::Track},
+    domain::{
+        catalog::{ProviderId, SearchScope},
+        library::Track,
+    },
     infrastructure::{
         data::library::{CardRef, LibraryItem, LibraryKind},
         lyrics::LyricsProvider,
+        providers::SearchTab,
         support::load_state::LoadState,
     },
     presentation::{
@@ -28,9 +32,9 @@ impl RequestIdGenerator {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(from = "ViewDataWire")]
 pub struct ViewData {
     pub kind: ViewKind,
-    pub content: LoadState<Vec<Track>>,
     pub selection: Vec<usize>,
     pub scroll: f32,
     #[serde(skip)]
@@ -39,14 +43,81 @@ pub struct ViewData {
     pub thumbnails_seeded: bool,
 }
 
+#[derive(Deserialize)]
+struct ViewDataWire {
+    kind: ViewKind,
+    #[serde(default)]
+    content: LoadState<Vec<Track>>,
+    selection: Vec<usize>,
+    scroll: f32,
+}
+
+impl From<ViewDataWire> for ViewData {
+    fn from(wire: ViewDataWire) -> Self {
+        let mut view = Self {
+            kind: wire.kind,
+            selection: wire.selection,
+            scroll: wire.scroll,
+            request_id: 0,
+            thumbnails_seeded: false,
+        };
+        let content = wire.content;
+        match &mut view.kind {
+            ViewKind::Home(home) if !content.is_loading() => home.quick_picks = content,
+            ViewKind::SongRadio(radio) | ViewKind::ArtistRadio(radio) if !content.is_loading() => {
+                radio.tracks = content;
+            }
+            ViewKind::Artist(entry) if !content.is_loading() => entry.popular = content,
+            ViewKind::Album(album) if !content.is_loading() => album.tracks = content,
+            ViewKind::PlaylistView(playlist) if !content.is_loading() => {
+                playlist.tracks = content;
+            }
+            ViewKind::Downloads(data) => {
+                if let LoadState::Ready(tracks) = content {
+                    data.tracks = tracks;
+                }
+            }
+            ViewKind::Search(search) => {
+                if let LoadState::Ready(tab) = &search.tab {
+                    search.scope = SearchScope::from(tab);
+                }
+                match (content, &mut search.tab) {
+                    (LoadState::Ready(tracks), LoadState::Ready(tab))
+                        if tab.tracks().is_empty() && !tracks.is_empty() =>
+                    {
+                        *tab = match search.scope {
+                            SearchScope::Videos => SearchTab::Videos(tracks),
+                            _ => SearchTab::Songs(tracks),
+                        };
+                    }
+                    (LoadState::Failed(msg), tab) if tab.is_loading() => {
+                        *tab = LoadState::Failed(msg);
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        view
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SearchData {
     pub query: String,
     pub provider: ProviderId,
-    pub tab: crate::infrastructure::providers::SearchTab,
+    #[serde(default)]
+    pub scope: SearchScope,
+    #[serde(default)]
+    pub tab: LoadState<SearchTab>,
     pub exhausted: bool,
     #[serde(skip)]
     pub append_in_flight: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DownloadsData {
+    pub tracks: Vec<Track>,
 }
 
 /// The Statistics page's own state. The period, its custom-range drafts and
@@ -99,6 +170,8 @@ pub struct AlbumRef {
     /// Public page for the album, empty when the provider advertises none.
     #[serde(default)]
     pub url: String,
+    #[serde(default)]
+    pub tracks: LoadState<Vec<Track>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -112,6 +185,8 @@ pub struct PlaylistRef {
     /// Public page for the playlist, empty when the provider advertises none.
     #[serde(default)]
     pub url: String,
+    #[serde(default)]
+    pub tracks: LoadState<Vec<Track>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -131,6 +206,10 @@ pub struct ArtistEntry {
     pub url: String,
     #[serde(default)]
     pub thumbnail: String,
+    /// Popular tracks mirror into this list so the usual interactions work on
+    /// them; other sections live in `page`.
+    #[serde(default)]
+    pub popular: LoadState<Vec<Track>>,
     /// Per-section selected providers, loaded content and known
     /// per-provider artist ids — all persisted so Back/Forward restores
     /// the page exactly as it was.
@@ -143,6 +222,8 @@ pub struct RadioData {
     pub title: String,
     pub thumb_provider: ProviderId,
     pub thumb_id: String,
+    #[serde(default)]
+    pub tracks: LoadState<Vec<Track>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -158,6 +239,7 @@ struct RadioFields {
     title: String,
     thumb_provider: ProviderId,
     thumb_id: String,
+    tracks: LoadState<Vec<Track>>,
 }
 
 impl From<RadioDataCompat> for RadioData {
@@ -167,6 +249,7 @@ impl From<RadioDataCompat> for RadioData {
                 title: fields.title,
                 thumb_provider: fields.thumb_provider,
                 thumb_id: fields.thumb_id,
+                tracks: fields.tracks,
             },
             RadioDataCompat::Legacy(label) => Self {
                 title: label,
@@ -177,6 +260,7 @@ impl From<RadioDataCompat> for RadioData {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "ViewKindWire")]
 pub enum ViewKind {
     Home(HomeData),
     Search(SearchData),
@@ -186,11 +270,63 @@ pub enum ViewKind {
     Album(AlbumRef),
     PlaylistView(PlaylistRef),
     Playlist(PlaylistEntry),
-    Downloads,
+    Downloads(DownloadsData),
     Trashbin,
     Settings,
     Stats(Box<StatsData>),
     Lyrics(LyricsData),
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ViewKindWire {
+    Current(ViewKindBody),
+    DownloadsLegacy(DownloadsLegacy),
+}
+
+#[derive(Deserialize)]
+enum ViewKindBody {
+    Home(HomeData),
+    Search(SearchData),
+    SongRadio(RadioData),
+    ArtistRadio(RadioData),
+    Artist(ArtistEntry),
+    Album(AlbumRef),
+    PlaylistView(PlaylistRef),
+    Playlist(PlaylistEntry),
+    Downloads(DownloadsData),
+    Trashbin,
+    Settings,
+    Stats(Box<StatsData>),
+    Lyrics(LyricsData),
+}
+
+#[derive(Deserialize)]
+enum DownloadsLegacy {
+    Downloads,
+}
+
+impl From<ViewKindWire> for ViewKind {
+    fn from(wire: ViewKindWire) -> Self {
+        match wire {
+            ViewKindWire::Current(v) => match v {
+                ViewKindBody::Home(v) => Self::Home(v),
+                ViewKindBody::Search(v) => Self::Search(v),
+                ViewKindBody::SongRadio(v) => Self::SongRadio(v),
+                ViewKindBody::ArtistRadio(v) => Self::ArtistRadio(v),
+                ViewKindBody::Artist(v) => Self::Artist(v),
+                ViewKindBody::Album(v) => Self::Album(v),
+                ViewKindBody::PlaylistView(v) => Self::PlaylistView(v),
+                ViewKindBody::Playlist(v) => Self::Playlist(v),
+                ViewKindBody::Downloads(v) => Self::Downloads(v),
+                ViewKindBody::Trashbin => Self::Trashbin,
+                ViewKindBody::Settings => Self::Settings,
+                ViewKindBody::Stats(v) => Self::Stats(v),
+                ViewKindBody::Lyrics(v) => Self::Lyrics(v),
+            },
+            ViewKindWire::DownloadsLegacy(_) => Self::Downloads(DownloadsData::default()),
+        }
+    }
 }
 
 impl From<&LibraryItem> for ViewKind {
@@ -207,6 +343,7 @@ impl From<&LibraryItem> for ViewKind {
                     name: item.title.clone(),
                     source: item.provider,
                     thumbnail: item.thumbnail.clone(),
+                    popular: LoadState::Loading,
                     page,
                 })
             }
@@ -219,6 +356,7 @@ impl From<&LibraryItem> for ViewKind {
                     thumbnail: item.thumbnail.clone(),
                     ..Default::default()
                 },
+                tracks: LoadState::Loading,
             }),
             LibraryKind::Playlist => ViewKind::PlaylistView(PlaylistRef {
                 url: item.url.clone(),
@@ -226,6 +364,7 @@ impl From<&LibraryItem> for ViewKind {
                 name: item.title.clone(),
                 thumbnail: item.thumbnail.clone(),
                 provider: item.provider,
+                tracks: LoadState::Loading,
             }),
         }
     }
@@ -236,7 +375,7 @@ impl Default for ViewKind {
         ViewKind::Search(SearchData {
             query: String::new(),
             provider: ProviderId::YouTube,
-            tab: crate::infrastructure::providers::SearchTab::Songs,
+            tab: LoadState::Ready(SearchTab::Songs(Vec::new())),
             ..Default::default()
         })
     }
@@ -372,7 +511,7 @@ impl ViewData {
             ViewKind::Album(r) => &r.name,
             ViewKind::PlaylistView(r) => &r.name,
             ViewKind::Playlist(entry) => &entry.name,
-            ViewKind::Downloads => strings.downloads,
+            ViewKind::Downloads(_) => strings.downloads,
             ViewKind::Trashbin => strings.trashbin,
             ViewKind::Settings => strings.settings,
             ViewKind::Stats(_) => strings.stats,
@@ -401,10 +540,11 @@ impl ViewData {
     /// flooding with duplicate-query `Search` snapshots.
     pub fn same_kind(&self, other: &Self) -> bool {
         match (&self.kind, &other.kind) {
-            // Compare identity fields only: `exhausted`/`append_in_flight`
-            // are transient UI state, not what distinguishes views.
+            // Compare identity fields only: results, `exhausted` and
+            // `append_in_flight` are transient state, not what distinguishes
+            // views.
             (ViewKind::Search(a), ViewKind::Search(b)) => {
-                a.query == b.query && a.provider == b.provider && a.tab == b.tab
+                a.query == b.query && a.provider == b.provider && a.scope == b.scope
             }
             // Distinct variants despite identical bodies: a SongRadio and an
             // ArtistRadio with the same label are different views.
@@ -419,7 +559,7 @@ impl ViewData {
             // The display mode is transient state of one lyrics view, not what
             // distinguishes it from another.
             (ViewKind::Lyrics(a), ViewKind::Lyrics(b)) => a.provider == b.provider,
-            (ViewKind::Downloads, ViewKind::Downloads)
+            (ViewKind::Downloads(_), ViewKind::Downloads(_))
             | (ViewKind::Trashbin, ViewKind::Trashbin)
             | (ViewKind::Settings, ViewKind::Settings)
             | (ViewKind::Stats(_), ViewKind::Stats(_))
@@ -428,14 +568,20 @@ impl ViewData {
         }
     }
 
+    fn with_kind(kind: ViewKind) -> Self {
+        Self {
+            kind,
+            ..Default::default()
+        }
+    }
+
     /// Create a `Home` view. The provider rows and quick picks are filled by
     /// the home fetcher (cache first, then a background refresh).
     pub fn new_home() -> Self {
-        Self {
-            kind: ViewKind::Home(HomeData::default()),
-            content: LoadState::Loading,
+        Self::with_kind(ViewKind::Home(HomeData {
+            quick_picks: LoadState::Loading,
             ..Default::default()
-        }
+        }))
     }
 
     /// Create a fresh `Search` view for `query` on `provider` at the given
@@ -445,75 +591,49 @@ impl ViewData {
         provider: ProviderId,
         scope: crate::domain::catalog::SearchScope,
     ) -> Self {
-        Self {
-            kind: ViewKind::Search(SearchData {
-                query,
-                provider,
-                tab: scope.into(),
-                ..Default::default()
-            }),
-            content: LoadState::Loading,
+        Self::with_kind(ViewKind::Search(SearchData {
+            query,
+            provider,
+            scope,
+            tab: LoadState::Loading,
             ..Default::default()
-        }
+        }))
     }
 
     /// Create a `Radio` view from the given kind (which already holds the
     /// label), initially loading.
     pub fn new_radio(kind: ViewKind) -> Self {
-        Self {
-            kind,
-            content: LoadState::Loading,
-            ..Default::default()
-        }
+        Self::with_kind(kind)
     }
 
     pub fn new_playlist(index: usize, name: String) -> Self {
-        Self {
-            kind: ViewKind::Playlist(PlaylistEntry { index, name }),
-            ..Default::default()
-        }
+        Self::with_kind(ViewKind::Playlist(PlaylistEntry { index, name }))
     }
 
     pub fn new_downloads(tracks: Vec<Track>) -> Self {
-        Self {
-            kind: ViewKind::Downloads,
-            content: LoadState::Ready(tracks),
-            ..Default::default()
-        }
+        Self::with_kind(ViewKind::Downloads(DownloadsData { tracks }))
     }
 
     /// Create a `Trashbin` view. Tracks are read live from the trash store,
     /// so no content snapshot is needed.
     pub fn new_trashbin() -> Self {
-        Self {
-            kind: ViewKind::Trashbin,
-            ..Default::default()
-        }
+        Self::with_kind(ViewKind::Trashbin)
     }
 
     pub fn new_settings() -> Self {
-        Self {
-            kind: ViewKind::Settings,
-            ..Default::default()
-        }
+        Self::with_kind(ViewKind::Settings)
     }
 
     pub fn new_stats() -> Self {
-        Self {
-            kind: ViewKind::Stats(Box::<StatsData>::default()),
-            ..Default::default()
-        }
+        Self::with_kind(ViewKind::Stats(Box::<StatsData>::default()))
     }
 
     pub fn new_lyrics(provider: LyricsProvider, mode: LyricsViewMode) -> Self {
-        Self {
-            kind: ViewKind::Lyrics(LyricsData {
-                provider,
-                mode,
-                ..Default::default()
-            }),
+        Self::with_kind(ViewKind::Lyrics(LyricsData {
+            provider,
+            mode,
             ..Default::default()
-        }
+        }))
     }
 
     pub fn stats(&self) -> Option<&StatsData> {
@@ -546,26 +666,105 @@ impl ViewData {
         )
     }
 
+    /// The view's own track-list fetch state. `None` for `Search` (whose
+    /// `LoadState<SearchTab>` carries both the load state and the results) and
+    /// for `Downloads` (synced from the download registry, never fetched).
+    pub fn load_state(&self) -> Option<&LoadState<Vec<Track>>> {
+        match &self.kind {
+            ViewKind::Home(home) => Some(&home.quick_picks),
+            ViewKind::SongRadio(radio) | ViewKind::ArtistRadio(radio) => Some(&radio.tracks),
+            ViewKind::Artist(entry) => Some(&entry.popular),
+            ViewKind::Album(album) => Some(&album.tracks),
+            ViewKind::PlaylistView(playlist) => Some(&playlist.tracks),
+            _ => None,
+        }
+    }
+
+    pub fn load_state_mut(&mut self) -> Option<&mut LoadState<Vec<Track>>> {
+        match &mut self.kind {
+            ViewKind::Home(home) => Some(&mut home.quick_picks),
+            ViewKind::SongRadio(radio) | ViewKind::ArtistRadio(radio) => Some(&mut radio.tracks),
+            ViewKind::Artist(entry) => Some(&mut entry.popular),
+            ViewKind::Album(album) => Some(&mut album.tracks),
+            ViewKind::PlaylistView(playlist) => Some(&mut playlist.tracks),
+            _ => None,
+        }
+    }
+
     /// The view's track list; empty while loading or after a failure.
     pub fn tracks(&self) -> &[Track] {
-        match &self.content {
-            LoadState::Ready(tracks) => tracks.as_slice(),
+        match &self.kind {
+            ViewKind::Home(home) => ready_tracks(&home.quick_picks),
+            ViewKind::Search(search) => match &search.tab {
+                LoadState::Ready(tab) => tab.tracks(),
+                _ => &[],
+            },
+            ViewKind::SongRadio(radio) | ViewKind::ArtistRadio(radio) => {
+                ready_tracks(&radio.tracks)
+            }
+            ViewKind::Artist(entry) => ready_tracks(&entry.popular),
+            ViewKind::Album(album) => ready_tracks(&album.tracks),
+            ViewKind::PlaylistView(playlist) => ready_tracks(&playlist.tracks),
+            ViewKind::Downloads(data) => &data.tracks,
             _ => &[],
         }
     }
 
     pub fn set_tracks(&mut self, tracks: Vec<Track>) {
-        self.content = LoadState::Ready(tracks);
+        match &mut self.kind {
+            ViewKind::Home(home) => home.quick_picks = LoadState::Ready(tracks),
+            ViewKind::Search(search) => {
+                search.tab = LoadState::Ready(SearchTab::Songs(tracks));
+            }
+            ViewKind::SongRadio(radio) | ViewKind::ArtistRadio(radio) => {
+                radio.tracks = LoadState::Ready(tracks);
+            }
+            ViewKind::Artist(entry) => entry.popular = LoadState::Ready(tracks),
+            ViewKind::Album(album) => album.tracks = LoadState::Ready(tracks),
+            ViewKind::PlaylistView(playlist) => playlist.tracks = LoadState::Ready(tracks),
+            ViewKind::Downloads(data) => data.tracks = tracks,
+            _ => return,
+        }
         self.thumbnails_seeded = false;
     }
 
     pub fn set_failed(&mut self, msg: String) {
-        self.content = LoadState::Failed(msg);
+        match &mut self.kind {
+            ViewKind::Search(search) => {
+                if search.tab.is_loading() {
+                    search.tab = LoadState::Failed(msg);
+                }
+            }
+            ViewKind::SongRadio(radio) | ViewKind::ArtistRadio(radio) => {
+                radio.tracks = LoadState::Failed(msg);
+            }
+            ViewKind::Artist(entry) => {
+                if entry.popular.is_loading() {
+                    entry.popular = LoadState::Failed(msg);
+                }
+            }
+            ViewKind::Album(album) => album.tracks = LoadState::Failed(msg),
+            ViewKind::PlaylistView(playlist) => playlist.tracks = LoadState::Failed(msg),
+            _ => {}
+        }
     }
 
     pub fn tracks_mut(&mut self) -> Option<&mut Vec<Track>> {
-        match &mut self.content {
-            LoadState::Ready(tracks) => Some(tracks),
+        match &mut self.kind {
+            ViewKind::Home(home) => home.quick_picks.as_ready_mut(),
+            ViewKind::Search(search) => match &mut search.tab {
+                LoadState::Ready(SearchTab::Songs(tracks) | SearchTab::Videos(tracks)) => {
+                    Some(tracks)
+                }
+                _ => None,
+            },
+            ViewKind::SongRadio(radio) | ViewKind::ArtistRadio(radio) => {
+                radio.tracks.as_ready_mut()
+            }
+            ViewKind::Artist(entry) => entry.popular.as_ready_mut(),
+            ViewKind::Album(album) => album.tracks.as_ready_mut(),
+            ViewKind::PlaylistView(playlist) => playlist.tracks.as_ready_mut(),
+            ViewKind::Downloads(data) => Some(&mut data.tracks),
             _ => None,
         }
     }
@@ -573,12 +772,18 @@ impl ViewData {
     /// Replace the view's tracks while keeping selected rows aligned by their
     /// provider identity.
     pub fn replace_tracks_keeping_selection(&mut self, tracks: Vec<Track>) {
-        let old = match &self.content {
-            LoadState::Ready(tracks) => tracks.as_slice(),
-            _ => &[],
-        };
-        remap_selection_for_tracks(&mut self.selection, old, &tracks);
+        if !self.selection.is_empty() {
+            let old = self.tracks().to_vec();
+            remap_selection_for_tracks(&mut self.selection, &old, &tracks);
+        }
         self.set_tracks(tracks);
+    }
+}
+
+fn ready_tracks(state: &LoadState<Vec<Track>>) -> &[Track] {
+    match state {
+        LoadState::Ready(tracks) => tracks.as_slice(),
+        _ => &[],
     }
 }
 

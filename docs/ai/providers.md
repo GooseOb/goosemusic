@@ -14,9 +14,10 @@ backend lives under `infrastructure/providers/backends/`. Capabilities are per p
 per call site: a provider that can't stream, search, page cards or open artist
 pages simply reports so, and the UI hides the affordance. `S3` is playlist-only.
 
-Search is scoped by `SearchTab` (`Songs`, `Videos`, `Artists`, `Albums`,
-`Playlists`). Artists/Albums/Playlists return `CardData`, not fake `Track` stubs —
-only song/video scopes produce playable tracks. A page is `SEARCH_PAGE_SIZE` rows;
+Search is scoped by `SearchScope`, and every search returns a single `SearchTab`
+holding that scope's page: `Songs`/`Videos` carry `Vec<Track>`, while
+`Artists`/`Albums`/`Playlists` carry `Vec<CardData>` (not fake `Track` stubs).
+A page is `SEARCH_PAGE_SIZE` rows;
 "Load More" hides once a page comes back short, and on card tabs whose provider
 can't offset (`ProviderId::pages_cards`).
 

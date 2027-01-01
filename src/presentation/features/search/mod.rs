@@ -43,7 +43,7 @@ impl MusicPlayer {
             rid,
             provider,
             move || crate::infrastructure::providers::search(provider, &query, scope, 0),
-            move |(tracks, tab)| BackendResult::SearchResults(rid, tracks, tab),
+            move |tab| BackendResult::SearchResults(rid, tab),
             tx,
         );
         nav_task
@@ -203,24 +203,17 @@ impl MusicPlayer {
     }
 
     pub fn handle_search_load_more(&mut self, pane: PaneId) {
-        let vd = self.view_data_in(pane);
-        let ViewKind::Search(search) = &vd.kind else {
+        let ViewKind::Search(search) = &self.view_data_in(pane).kind else {
             return;
         };
-        // Track tabs page by appending to the loaded track list; card tabs page
-        // by appending to the tab's own card list.
-        let count = if search.tab.is_track_tab() {
-            match &vd.content {
-                LoadState::Ready(tracks) => tracks.len(),
-                _ => return,
-            }
-        } else {
-            search.tab.card_count().unwrap_or(0)
+        let count = match &search.tab {
+            LoadState::Ready(tab) => tab.count(),
+            _ => return,
         };
         if search.exhausted || count == 0 || search.append_in_flight {
             return;
         }
-        let scope = SearchScope::from(&search.tab);
+        let scope = search.scope;
         let query = search.query.clone();
         let provider = search.provider;
 
@@ -235,16 +228,16 @@ impl MusicPlayer {
         let tx = self.result_tx.clone();
 
         thread::spawn(move || {
-            let (tracks, tab) = match crate::infrastructure::providers::search_more(
+            let tab = match crate::infrastructure::providers::search_more(
                 provider, &query, scope, offset,
             ) {
-                Ok(results) => results,
+                Ok(tab) => tab,
                 Err(e) => {
                     let _ = tx.send(BackendResult::SearchError(rid, provider, e.into()));
                     return;
                 }
             };
-            let _ = tx.send(BackendResult::SearchResultsAppend(rid, tracks, tab));
+            let _ = tx.send(BackendResult::SearchResultsAppend(rid, tab));
         });
     }
 
@@ -342,6 +335,7 @@ impl MusicPlayer {
             title: name.clone(),
             thumb_provider,
             thumb_id,
+            tracks: crate::infrastructure::support::load_state::LoadState::Loading,
         };
         let (kind, word, id) = if artist {
             (
@@ -422,7 +416,6 @@ impl MusicPlayer {
             pane,
             ViewData {
                 kind: kind.clone(),
-                content: crate::infrastructure::support::load_state::LoadState::Loading,
                 ..Default::default()
             },
         );
@@ -545,27 +538,26 @@ mod tests {
         p.view_data_mut().request_id = rid;
         let _ = p.process_result(BackendResult::SearchResults(
             rid,
-            Vec::new(),
             cards(&["a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9"]),
         ));
 
         let ViewKind::Search(search) = &p.view_data().kind else {
             panic!("expected a search view");
         };
-        assert_eq!(search.tab.card_count(), Some(10));
+        assert_eq!(search.tab.as_ready().unwrap().count(), 10);
         assert!(!search.exhausted, "a full card page keeps Load More");
 
         let rid = p.slot_request_id(pane);
-        let _ = p.process_result(BackendResult::SearchResultsAppend(
-            rid,
-            Vec::new(),
-            cards(&["a10"]),
-        ));
+        let _ = p.process_result(BackendResult::SearchResultsAppend(rid, cards(&["a10"])));
 
         let ViewKind::Search(search) = &p.view_data().kind else {
             panic!("expected a search view");
         };
-        assert_eq!(search.tab.card_count(), Some(11), "page appended in place");
+        assert_eq!(
+            search.tab.as_ready().unwrap().count(),
+            11,
+            "page appended in place"
+        );
         assert!(search.exhausted, "a short page ends the search");
         assert!(!search.append_in_flight);
     }

@@ -995,7 +995,9 @@ mod tests {
             SearchScope::Albums,
         );
         if let ViewKind::Search(search) = &mut p.view_data_mut().kind {
-            search.tab = SearchTab::Albums(vec![card(0), card(1), card(2)]);
+            search.tab = crate::infrastructure::support::load_state::LoadState::Ready(
+                SearchTab::Albums(vec![card(0), card(1), card(2)]),
+            );
         }
         // A card tab has no tracks, so without counting its rows the shape
         // would not change when results land and no capture would be
@@ -1005,7 +1007,9 @@ mod tests {
         assert!(!p.rendered_shape_changed());
 
         if let ViewKind::Search(search) = &mut p.view_data_mut().kind {
-            search.tab = SearchTab::Albums(vec![card(0), card(1), card(2), card(3)]);
+            search.tab = crate::infrastructure::support::load_state::LoadState::Ready(
+                SearchTab::Albums(vec![card(0), card(1), card(2), card(3)]),
+            );
         }
         assert!(p.rendered_shape_changed());
         assert!(!p.rendered_shape_changed());

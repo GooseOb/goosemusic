@@ -87,32 +87,33 @@ fn backfill_view(view: &mut ViewData) {
     match &mut view.kind {
         ViewKind::Search(data) => {
             let provider = data.provider;
-            match &mut data.tab {
-                SearchTab::Artists(cards) => {
-                    backfill_card_data(cards, LibraryKind::Artist, provider);
+            if let LoadState::Ready(tab) = &mut data.tab {
+                match tab {
+                    SearchTab::Artists(cards) => {
+                        backfill_card_data(cards, LibraryKind::Artist, provider);
+                    }
+                    SearchTab::Albums(cards) => {
+                        backfill_card_data(cards, LibraryKind::Album, provider);
+                    }
+                    SearchTab::Playlists(cards) => {
+                        backfill_card_data(cards, LibraryKind::Playlist, provider);
+                    }
+                    SearchTab::Songs(_) | SearchTab::Videos(_) => {}
                 }
-                SearchTab::Albums(cards) => {
-                    backfill_card_data(cards, LibraryKind::Album, provider);
-                }
-                SearchTab::Playlists(cards) => {
-                    backfill_card_data(cards, LibraryKind::Playlist, provider);
-                }
-                SearchTab::Songs | SearchTab::Videos => {}
             }
         }
         ViewKind::Artist(entry) => {
             for (provider, cached) in &mut entry.page.pages {
                 backfill_page(&mut cached.page, *provider);
             }
-            for section in &mut entry.page.sections {
-                let Some(provider) = section.provider else {
-                    continue;
-                };
-                let LoadState::Ready(content) = &mut section.state else {
-                    continue;
-                };
-                backfill_section(content, provider);
-            }
+            entry
+                .page
+                .sections
+                .iter_mut()
+                .filter_map(|section| section.provider.zip(section.state.as_ready_mut()))
+                .for_each(|(provider, content)| {
+                    backfill_section(content, provider);
+                });
         }
         _ => {}
     }
@@ -301,6 +302,157 @@ mod tests {
     }
 
     #[test]
+    fn legacy_nav_history_keeps_its_loaded_tracks() {
+        let track = crate::domain::library::Track {
+            title: "Restored".into(),
+            ..Default::default()
+        };
+        let track_json = serde_json::to_value(&track).unwrap();
+        let raw = serde_json::json!({
+            "panes": [{
+                "id": 0,
+                "nav_history": [{
+                    "kind": {"Search": {
+                        "query": "night",
+                        "provider": "YouTube",
+                        "tab": "Songs",
+                        "exhausted": false
+                    }},
+                    "content": [track_json],
+                    "selection": [],
+                    "scroll": 0.0
+                }, {
+                    "kind": {"Album": {
+                        "id": "alb",
+                        "name": "Album",
+                        "provider": "YouTube",
+                        "url": ""
+                    }},
+                    "content": [track_json],
+                    "selection": [],
+                    "scroll": 0.0
+                }],
+                "nav_history_pos": 1,
+                "search_query": "night",
+                "search_scope": "Songs",
+                "search_provider": "YouTube"
+            }],
+            "root": {"Leaf": 0},
+            "focused": 0,
+            "queue": {"tracks": [], "recently_played": [], "queue_tab": "Queue"},
+            "show_queue": false,
+            "volume": 0.8,
+            "repeat": false,
+            "library_expanded": true,
+            "lyrics_provider": "lrclib"
+        });
+        let state =
+            SessionState::from_json(&raw.to_string()).expect("v1.5.4 session with tracks loads");
+        let history = &state.panes[&0].nav_history;
+        assert_eq!(history[0].tracks().len(), 1, "search tracks preserved");
+        assert_eq!(history[0].tracks()[0].title, "Restored");
+        assert_eq!(history[1].tracks().len(), 1, "album tracks preserved");
+        assert_eq!(history[1].tracks()[0].title, "Restored");
+        let json = serde_json::to_string(&state).unwrap();
+        assert!(
+            !json.contains("\"content\""),
+            "current format writes per-view state, not a sibling content field"
+        );
+        assert!(SessionState::from_json(&json).is_some());
+    }
+
+    #[test]
+    fn legacy_downloads_entry_does_not_discard_the_session() {
+        let raw = r#"{
+            "panes": [{
+                "id": 0,
+                "nav_history": [{
+                    "kind": "Downloads",
+                    "content": [],
+                    "selection": [],
+                    "scroll": 0.0
+                }],
+                "nav_history_pos": 0,
+                "search_query": "",
+                "search_scope": "Songs",
+                "search_provider": "YouTube"
+            }],
+            "root": {"Leaf": 0},
+            "focused": 0,
+            "queue": {"tracks": [], "recently_played": [], "queue_tab": "Queue"},
+            "show_queue": false,
+            "volume": 0.8,
+            "repeat": false,
+            "library_expanded": true,
+            "lyrics_provider": "lrclib"
+        }"#;
+        let state = SessionState::from_json(raw).expect("v1.5.4 downloads session loads");
+        assert!(matches!(
+            state.panes[&0].nav_history[0].kind,
+            ViewKind::Downloads(_)
+        ));
+    }
+
+    #[test]
+    fn every_legacy_view_kind_survives_in_nav_history() {
+        let kinds = [
+            serde_json::json!({"Home": {}}),
+            serde_json::json!({"Search": {"query": "", "provider": "YouTube", "tab": "Songs", "exhausted": false}}),
+            serde_json::json!({"SongRadio": "My Radio"}),
+            serde_json::json!({"ArtistRadio": "Artist Radio"}),
+            serde_json::json!({"Artist": {
+                "id": "a", "name": "A", "source": "YouTube", "url": "", "thumbnail": "",
+                "page": {"provider_ids": {}, "pages": {}, "header_provider": "YouTube", "header": null, "sections": [
+                    {"provider": "YouTube", "state": null},
+                    {"provider": "YouTube", "state": null},
+                    {"provider": "YouTube", "state": null},
+                    {"provider": "YouTube", "state": null}
+                ]}
+            }}),
+            serde_json::json!({"Album": {"id": "alb", "name": "Alb", "provider": "YouTube", "url": ""}}),
+            serde_json::json!({"PlaylistView": {"id": "pl", "name": "Pl", "provider": "YouTube", "thumbnail": "", "url": ""}}),
+            serde_json::json!({"Playlist": {"index": 0, "name": "Mine"}}),
+            serde_json::json!("Downloads"),
+            serde_json::json!("Trashbin"),
+            serde_json::json!("Settings"),
+            serde_json::json!({"Stats": {"period": "Days7", "date_from": "", "date_to": ""}}),
+            serde_json::json!({"Lyrics": {"provider": "lrclib", "mode": "Selectable"}}),
+        ];
+        let nav_history: Vec<_> = kinds
+            .iter()
+            .map(|kind| {
+                serde_json::json!({
+                    "kind": kind,
+                    "content": [],
+                    "selection": [],
+                    "scroll": 0.0
+                })
+            })
+            .collect();
+        let raw = serde_json::json!({
+            "panes": [{
+                "id": 0,
+                "nav_history": nav_history,
+                "nav_history_pos": 0,
+                "search_query": "",
+                "search_scope": "Songs",
+                "search_provider": "YouTube"
+            }],
+            "root": {"Leaf": 0},
+            "focused": 0,
+            "queue": {"tracks": [], "recently_played": [], "queue_tab": "Queue"},
+            "show_queue": false,
+            "volume": 0.8,
+            "repeat": false,
+            "library_expanded": true,
+            "lyrics_provider": "lrclib"
+        });
+        let state = SessionState::from_json(&raw.to_string()).expect("all legacy kinds load");
+        assert_eq!(state.panes[&0].nav_history.len(), kinds.len());
+        assert!(SessionState::from_json(&serde_json::to_string(&state).unwrap()).is_some());
+    }
+
+    #[test]
     fn broken_modern_session_is_not_treated_as_legacy() {
         let raw = r#"{
             "panes": [{"id": 0}],
@@ -452,7 +604,8 @@ mod tests {
         let ViewKind::Search(search) = &state.panes[&0].nav_history[0].kind else {
             panic!("expected artists search");
         };
-        let SearchTab::Artists(cards) = &search.tab else {
+        assert_eq!(search.scope, crate::domain::catalog::SearchScope::Artists);
+        let LoadState::Ready(SearchTab::Artists(cards)) = &search.tab else {
             panic!("expected artist cards");
         };
         let card = &cards[0];
@@ -495,7 +648,7 @@ mod tests {
         let ViewKind::Search(search) = &now.kind else {
             panic!("expected a search now-playing source");
         };
-        let SearchTab::Albums(cards) = &search.tab else {
+        let LoadState::Ready(SearchTab::Albums(cards)) = &search.tab else {
             panic!("expected album cards");
         };
         assert_eq!(cards[0].card.kind, LibraryKind::Album);
@@ -521,11 +674,11 @@ mod tests {
                     nav_history: vec![std::sync::Arc::new(ViewData {
                         kind: ViewKind::ArtistRadio(RadioData {
                             title: "Test Radio".into(),
+                            tracks: crate::infrastructure::support::load_state::LoadState::Ready(
+                                Vec::new(),
+                            ),
                             ..Default::default()
                         }),
-                        content: crate::infrastructure::support::load_state::LoadState::Ready(
-                            Vec::new(),
-                        ),
                         selection: vec![2],
                         scroll: 42.0,
                         request_id: 0,

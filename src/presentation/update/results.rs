@@ -5,7 +5,9 @@ use tracing::debug;
 use super::{error, warn, BackendResult, Message, MusicPlayer, Task, PREPEND};
 use crate::{
     domain::{library::Track, listening::PlayEndReason},
-    infrastructure::{data::JsonFileStore, providers, providers::SearchTab},
+    infrastructure::{
+        data::JsonFileStore, providers, providers::SearchTab, support::load_state::LoadState,
+    },
     presentation::model::{
         dependency_dialog::DepStatus,
         pane::{is_main_pane, PaneId},
@@ -67,27 +69,21 @@ impl MusicPlayer {
         self.seed_view_thumbnails(pane, idx);
     }
 
-    fn process_search_results(
-        &mut self,
-        rid: u64,
-        tracks: Vec<crate::domain::library::Track>,
-        tab: SearchTab,
-    ) {
+    fn process_search_results(&mut self, rid: u64, tab: SearchTab) {
         if let Some((pane, idx)) = self.slot_for_request(rid) {
             if let ViewKind::Search(s) = &mut self.pane_mut(pane).history_entry_mut(idx).kind {
-                let count = if tab.is_track_tab() {
-                    tracks.len()
-                } else {
-                    tab.card_count().unwrap_or(0)
-                };
                 // A blank query is a one-shot browse (charts/trending) with no
                 // pagination, so it is always exhausted; so is a card tab whose
                 // provider only ever serves one page of cards.
                 s.exhausted = s.query.trim().is_empty()
-                    || count < crate::application::limits::SEARCH_PAGE_SIZE
-                    || (!tab.is_track_tab() && !s.provider.pages_cards());
-                s.tab = tab;
-                self.install_results(pane, idx, tracks);
+                    || tab.count() < crate::application::limits::SEARCH_PAGE_SIZE
+                    || (tab.tracks().is_empty() && !s.provider.pages_cards());
+                s.tab = LoadState::Ready(tab);
+                let slot = self.pane_mut(pane).history_entry_mut(idx);
+                slot.selection.clear();
+                slot.request_id = 0;
+                slot.thumbnails_seeded = false;
+                self.finalize_view(pane, idx);
             }
         }
     }
@@ -158,12 +154,12 @@ impl MusicPlayer {
                 }
                 Task::none()
             }
-            BackendResult::SearchResults(rid, tracks, tab) => {
-                self.process_search_results(rid, tracks, tab);
+            BackendResult::SearchResults(rid, tab) => {
+                self.process_search_results(rid, tab);
                 Task::none()
             }
-            BackendResult::SearchResultsAppend(rid, tracks, tab) => {
-                self.process_search_results_append(rid, tracks, tab);
+            BackendResult::SearchResultsAppend(rid, tab) => {
+                self.process_search_results_append(rid, tab);
                 Task::none()
             }
             BackendResult::BrowseResults(rid, tracks, meta) => {
@@ -564,29 +560,21 @@ impl MusicPlayer {
     }
 
     /// Append the next page of search results to the view that asked for it.
-    fn process_search_results_append(&mut self, rid: u64, tracks: Vec<Track>, tab: SearchTab) {
+    fn process_search_results_append(&mut self, rid: u64, tab: SearchTab) {
         // Both kinds page by at most one page at a time, so a short page (or an
         // empty one) means the search has nothing left.
-        let page = if tab.is_track_tab() {
-            tracks.len()
-        } else {
-            tab.card_count().unwrap_or(0)
-        };
-        let exhausted = page < crate::application::limits::SEARCH_PAGE_SIZE;
+        let exhausted = tab.count() < crate::application::limits::SEARCH_PAGE_SIZE;
         if let Some((pane, idx)) = self.slot_for_request(rid) {
             {
                 let slot = self.pane_mut(pane).history_entry_mut(idx);
-                if tab.is_track_tab() {
-                    if let Some(existing) = slot.tracks_mut() {
-                        existing.extend(tracks);
-                    }
-                }
                 if let ViewKind::Search(s) = &mut slot.kind {
-                    s.tab.append_cards(tab);
+                    if let LoadState::Ready(current) = &mut s.tab {
+                        current.append_page(tab);
+                    }
                     s.exhausted = exhausted;
                     s.append_in_flight = false;
                 }
-                // New cards carry thumbnails the last seeding pass never saw.
+                // New rows carry thumbnails the last seeding pass never saw.
                 slot.thumbnails_seeded = false;
                 slot.request_id = 0;
             }

@@ -6,9 +6,9 @@ use iced::{
 use crate::{
     infrastructure::support::load_state::LoadState,
     presentation::{
+        features::settings::SettingsChange,
         model::{Message, MusicPlayer},
-        theme,
-        theme::AppTheme,
+        theme::{self, AppTheme},
         ui::{
             styles::fg_secondary,
             widgets::{
@@ -28,33 +28,21 @@ pub(super) fn translation_section(
         tr.translation_base_url_lbl,
         &cfg.translation_base_url,
         crate::application::settings::DEFAULT_BASE_URL,
-        |s| {
-            Message::SettingsChanged(
-                crate::presentation::features::settings::SettingsChange::TranslationBaseUrl(s),
-            )
-        },
+        |s| Message::SettingsChanged(SettingsChange::TranslationBaseUrl(s)),
     );
     let api_key = secure_text_input_row(
         tr.direction,
         tr.translation_api_key_lbl,
         &cfg.translation_api_key,
         "",
-        |s| {
-            Message::SettingsChanged(
-                crate::presentation::features::settings::SettingsChange::TranslationApiKey(s),
-            )
-        },
+        |s| Message::SettingsChanged(SettingsChange::TranslationApiKey(s)),
     );
     let model = text_input_row(
         tr.direction,
         tr.translation_model_lbl,
         &cfg.translation_model,
         crate::application::settings::DEFAULT_MODEL,
-        |s| {
-            Message::SettingsChanged(
-                crate::presentation::features::settings::SettingsChange::TranslationModel(s),
-            )
-        },
+        |s| Message::SettingsChanged(SettingsChange::TranslationModel(s)),
     );
     let loading = player
         .translation_models
@@ -83,7 +71,7 @@ pub(super) fn translation_section(
                         (
                             name.clone(),
                             *name == cfg.translation_model,
-                            Message::SettingsChanged(crate::presentation::features::settings::SettingsChange::TranslationModel(
+                            Message::SettingsChanged(SettingsChange::TranslationModel(
                                 name.clone(),
                             )),
                         )

@@ -295,23 +295,22 @@ fn playlist_card(item: MusicPlaylistItem) -> Option<CardData> {
     ))
 }
 
-/// Run a search and split the result into the playable `Track` list (for
-/// Songs/Videos) and the `SearchTab` describing which tab is active (carrying
-/// the concrete card lists for Artists/Albums/Playlists). yt-dlp is the
+/// Run a search and return the active tab with its results: playable tracks
+/// for Songs/Videos, card lists for Artists/Albums/Playlists. yt-dlp is the
 /// fallback for pagination (`search_more`) and when the `InnerTube` request
 /// fails; it only yields playable tracks, so the scoped card tabs rely on
 /// `YouTube Music` metadata.
-pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Track>, SearchTab)> {
+pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<SearchTab> {
     if offset == 0 {
         match search_ytmusic(query, scope) {
-            Ok(parts) => return Ok(parts),
+            Ok(tab) => return Ok(tab),
             Err(error) => {
                 tracing::warn!("YouTube Music search failed, falling back to yt-dlp: {error:#}");
             }
         }
     }
     let tracks = search_ytdlp(query, offset, SEARCH_PAGE_SIZE)?;
-    Ok((tracks, SearchTab::Songs))
+    Ok(SearchTab::Songs(tracks))
 }
 
 pub fn browse(id: &str, kind: &str) -> Result<(Vec<Track>, Option<AlbumMeta>)> {
@@ -775,7 +774,7 @@ fn filter_artist_page(page: &mut ArtistPage, kinds: &[ArtistDataKind]) {
 /// Resolve an artist name to a `YouTube` channel browseId via the Artists
 /// search scope. Returns `Ok(None)` when nothing matched.
 pub fn resolve_artist_id(name: &str) -> Result<Option<String>> {
-    let (_, tab) = search_ytmusic(name, SearchScope::Artists)?;
+    let tab = search_ytmusic(name, SearchScope::Artists)?;
     Ok(match tab {
         SearchTab::Artists(cards) => cards.into_iter().next().map(|c| c.card.id.clone()),
         _ => None,
@@ -814,14 +813,18 @@ impl From<SearchScope> for MusicSearchFilter {
     }
 }
 
-fn search_ytmusic(query: &str, scope: SearchScope) -> Result<(Vec<Track>, SearchTab)> {
+fn search_ytmusic(query: &str, scope: SearchScope) -> Result<SearchTab> {
     if query.trim().is_empty() {
         return charts_search(scope);
     }
     let filter = MusicSearchFilter::from(scope);
     if matches!(scope, SearchScope::Songs | SearchScope::Videos) {
         let tracks = search_tracks_raw(query, filter)?;
-        return Ok((tracks, scope.into()));
+        return Ok(match scope {
+            SearchScope::Songs => SearchTab::Songs(tracks),
+            SearchScope::Videos => SearchTab::Videos(tracks),
+            _ => unreachable!("Songs/Videos handled above"),
+        });
     }
     let session = session()?;
     let query = query.to_string();
@@ -854,7 +857,7 @@ fn search_ytmusic(query: &str, scope: SearchScope) -> Result<(Vec<Track>, Search
             unreachable!("Songs and Videos return before the card search")
         }
     };
-    Ok((Vec::new(), tab))
+    Ok(tab)
 }
 
 fn search_tracks_raw(query: &str, filter: MusicSearchFilter) -> Result<Vec<Track>> {
@@ -867,13 +870,17 @@ fn search_tracks_raw(query: &str, filter: MusicSearchFilter) -> Result<Vec<Track
     Ok(raw_tracks(&raw))
 }
 
-fn charts_search(scope: SearchScope) -> Result<(Vec<Track>, SearchTab)> {
+fn charts_search(scope: SearchScope) -> Result<SearchTab> {
     match scope {
-        SearchScope::Playlists => Ok((Vec::new(), SearchTab::Playlists(Vec::new()))),
+        SearchScope::Playlists => Ok(SearchTab::Playlists(Vec::new())),
         SearchScope::Songs | SearchScope::Videos => {
             if let Ok(tracks) = chart_video_tracks() {
                 if !tracks.is_empty() {
-                    return Ok((tracks, scope.into()));
+                    return Ok(match scope {
+                        SearchScope::Songs => SearchTab::Songs(tracks),
+                        SearchScope::Videos => SearchTab::Videos(tracks),
+                        _ => unreachable!("Songs/Videos handled above"),
+                    });
                 }
             }
             let session = session()?;
@@ -883,17 +890,21 @@ fn charts_search(scope: SearchScope) -> Result<(Vec<Track>, SearchTab)> {
             } else {
                 raw_two_row_tracks(&raw, &[])
             };
-            Ok((tracks, scope.into()))
+            Ok(match scope {
+                SearchScope::Songs => SearchTab::Songs(tracks),
+                SearchScope::Videos => SearchTab::Videos(tracks),
+                _ => unreachable!("Songs/Videos handled above"),
+            })
         }
         SearchScope::Artists => {
             let session = session()?;
             let raw = run_innertube(raw_charts(session, "ZZ"))?;
-            Ok((Vec::new(), SearchTab::Artists(raw_chart_artist_cards(&raw))))
+            Ok(SearchTab::Artists(raw_chart_artist_cards(&raw)))
         }
         SearchScope::Albums => {
             let session = session()?;
             let raw = run_innertube(raw_browse(session, "FEmusic_explore".to_string()))?;
-            Ok((Vec::new(), SearchTab::Albums(explore_album_cards(&raw))))
+            Ok(SearchTab::Albums(explore_album_cards(&raw)))
         }
     }
 }

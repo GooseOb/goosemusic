@@ -183,7 +183,7 @@ impl MusicPlayer {
         let mut rows = Vec::new();
         for pane in self.panes_showing(target) {
             let view = self.view_data_in_mut(pane);
-            let LoadState::Ready(list) = &mut view.content else {
+            let Some(LoadState::Ready(list)) = view.load_state_mut() else {
                 continue;
             };
             let at = index.unwrap_or(list.len()).min(list.len());
@@ -279,7 +279,9 @@ impl MusicPlayer {
                     return;
                 }
                 let view = self.view_data_in_mut(pane);
-                view.content = LoadState::Ready(tracks);
+                if let Some(state) = view.load_state_mut() {
+                    *state = LoadState::Ready(tracks);
+                }
                 view.selection = selection;
             }
             ServerPlaylistUndo::Renamed { previous } => {

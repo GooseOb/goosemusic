@@ -154,7 +154,10 @@ pub(super) fn section_body<'a>(
     if kind == ArtistSectionKind::Popular {
         // Popular tracks live in the view's track list so all the usual
         // interactions (play, context menu, drag) work on them.
-        return match &view_data.content {
+        return match view_data
+            .load_state()
+            .expect("artist view carries popular tracks")
+        {
             LoadState::Ready(tracks) => {
                 if tracks.is_empty() {
                     empty_state(player.strings.nothing_here)

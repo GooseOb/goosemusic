@@ -301,7 +301,7 @@ fn card_section(query: &str, offset: usize, key: &str) -> Result<Vec<Value>> {
         .unwrap_or_default())
 }
 
-pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Track>, SearchTab)> {
+pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<SearchTab> {
     let blank = query.trim().is_empty();
     match scope {
         SearchScope::Songs | SearchScope::Videos => {
@@ -310,7 +310,7 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Tra
             } else {
                 search_tracks(query, offset)?
             };
-            Ok((tracks, SearchTab::Songs))
+            Ok(SearchTab::Songs(tracks))
         }
         SearchScope::Artists => {
             let cards = if blank {
@@ -318,7 +318,7 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Tra
             } else {
                 search_artists(query, offset)?
             };
-            Ok((Vec::new(), SearchTab::Artists(cards)))
+            Ok(SearchTab::Artists(cards))
         }
         SearchScope::Albums => {
             let cards = if blank {
@@ -326,7 +326,7 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Tra
             } else {
                 search_playlists(query, offset, true)?
             };
-            Ok((Vec::new(), SearchTab::Albums(cards)))
+            Ok(SearchTab::Albums(cards))
         }
         SearchScope::Playlists => {
             let cards = if blank {
@@ -334,7 +334,7 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Tra
             } else {
                 search_playlists(query, offset, false)?
             };
-            Ok((Vec::new(), SearchTab::Playlists(cards)))
+            Ok(SearchTab::Playlists(cards))
         }
     }
 }

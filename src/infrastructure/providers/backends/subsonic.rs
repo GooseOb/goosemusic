@@ -313,7 +313,7 @@ pub fn search(
     query: &str,
     scope: SearchScope,
     offset: usize,
-) -> Result<(Vec<Track>, SearchTab)> {
+) -> Result<SearchTab> {
     let config = configured(provider)?;
     let client = make_client(&config)?;
     let query = query.trim();
@@ -335,24 +335,20 @@ pub fn search(
                 )?
                 .song
             };
-            Ok((
+            Ok(SearchTab::Songs(
                 songs
                     .iter()
                     .map(|song| track_from_child(provider, &client, song))
                     .collect(),
-                SearchTab::Songs,
             ))
         }
         SearchScope::Artists => {
             let artists = search_artists(&client, query, offset)?;
-            Ok((
-                Vec::new(),
-                SearchTab::Artists(
-                    artists
-                        .iter()
-                        .map(|artist| artist_card(&client, provider, artist))
-                        .collect(),
-                ),
+            Ok(SearchTab::Artists(
+                artists
+                    .iter()
+                    .map(|artist| artist_card(&client, provider, artist))
+                    .collect(),
             ))
         }
         SearchScope::Albums => {
@@ -372,33 +368,27 @@ pub fn search(
                 )?
                 .album
             };
-            Ok((
-                Vec::new(),
-                SearchTab::Albums(
-                    albums
-                        .iter()
-                        .map(|album| album_card(&client, provider, album))
-                        .collect(),
-                ),
+            Ok(SearchTab::Albums(
+                albums
+                    .iter()
+                    .map(|album| album_card(&client, provider, album))
+                    .collect(),
             ))
         }
         SearchScope::Playlists => {
             let playlists = block_on(client.get_playlists(None))?;
             let needle = query.to_lowercase();
-            Ok((
-                Vec::new(),
-                SearchTab::Playlists(
-                    playlists
-                        .iter()
-                        .filter(|playlist| blank || playlist.name.to_lowercase().contains(&needle))
-                        .skip(offset.max(0) as usize)
-                        .take(PAGE_SIZE as usize)
-                        .map(|playlist| playlist_card(&client, provider, playlist))
-                        .collect(),
-                ),
+            Ok(SearchTab::Playlists(
+                playlists
+                    .iter()
+                    .filter(|playlist| blank || playlist.name.to_lowercase().contains(&needle))
+                    .skip(offset.max(0) as usize)
+                    .take(PAGE_SIZE as usize)
+                    .map(|playlist| playlist_card(&client, provider, playlist))
+                    .collect(),
             ))
         }
-        SearchScope::Videos => Ok((Vec::new(), SearchTab::Videos)),
+        SearchScope::Videos => Ok(SearchTab::Videos(Vec::new())),
     }
 }
 
@@ -408,7 +398,9 @@ pub fn search_more(provider: ProviderId, query: &str, offset: usize) -> Result<V
     if query.trim().is_empty() {
         return Ok(Vec::new());
     }
-    Ok(search(provider, query, SearchScope::Songs, offset)?.0)
+    Ok(search(provider, query, SearchScope::Songs, offset)?
+        .tracks()
+        .to_vec())
 }
 
 /// Drill into an album (`kind == "album"`) or a playlist.

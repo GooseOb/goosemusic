@@ -338,10 +338,10 @@ fn collect<'a>(path: &'a [&'a str], value: &'a serde_json::Value) -> &'a [serde_
     }
 }
 
-pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Track>, SearchTab)> {
+pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<SearchTab> {
     let query = query.trim();
     if query.is_empty() {
-        return Ok((Vec::new(), scope.into()));
+        return Ok(scope.into());
     }
     let page = (offset / SEARCH_PAGE_SIZE + 1).to_string();
     let limit = SEARCH_PAGE_SIZE.to_string();
@@ -367,7 +367,7 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Tra
                     )
                 })
                 .collect();
-            Ok((Vec::new(), SearchTab::Artists(cards)))
+            Ok(SearchTab::Artists(cards))
         }
         SearchScope::Albums => {
             let v = get(
@@ -388,7 +388,7 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Tra
                     )
                 })
                 .collect();
-            Ok((Vec::new(), SearchTab::Albums(cards)))
+            Ok(SearchTab::Albums(cards))
         }
         _ => {
             let v = get(
@@ -400,13 +400,13 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Tra
                 .map(track_from_search)
                 .collect();
             enrich_tracks(&mut tracks);
-            Ok((tracks, SearchTab::Songs))
+            Ok(SearchTab::Songs(tracks))
         }
     }
 }
 
 pub fn search_more(query: &str, offset: usize) -> Result<Vec<Track>> {
-    Ok(search(query, SearchScope::Songs, offset)?.0)
+    Ok(search(query, SearchScope::Songs, offset)?.tracks().to_vec())
 }
 
 fn split_album_id(id: &str) -> Option<(String, String)> {

@@ -61,7 +61,7 @@ fn track_from_recording_with_album(
     )
 }
 
-pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Track>, SearchTab)> {
+pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<SearchTab> {
     let limit = SEARCH_PAGE_SIZE as u8;
     let offset = offset as u16;
     match scope {
@@ -84,7 +84,7 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Tra
                     )
                 })
                 .collect();
-            Ok((Vec::new(), SearchTab::Artists(cards)))
+            Ok(SearchTab::Artists(cards))
         }
         SearchScope::Albums => {
             let cards = Release::search(format!("release:{}", query.trim()))
@@ -112,7 +112,7 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Tra
                     )
                 })
                 .collect();
-            Ok((Vec::new(), SearchTab::Albums(cards)))
+            Ok(SearchTab::Albums(cards))
         }
         _ => {
             let tracks = Recording::search(format!("recording:{}", query.trim()))
@@ -123,7 +123,7 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Tra
                 .into_iter()
                 .map(|t| track_from_recording(&t))
                 .collect();
-            Ok((tracks, SearchTab::Songs))
+            Ok(SearchTab::Songs(tracks))
         }
     }
 }
@@ -269,7 +269,7 @@ pub fn resolve_artist_id(name: &str) -> Result<Option<String>> {
 }
 
 pub fn search_more(query: &str, offset: usize) -> Result<Vec<Track>> {
-    Ok(search(query, SearchScope::Songs, offset)?.0)
+    Ok(search(query, SearchScope::Songs, offset)?.tracks().to_vec())
 }
 
 /// Resolve a logical track to a `MusicBrainz` recording MBID. Returns

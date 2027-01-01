@@ -11,8 +11,8 @@ use crate::{
 
 #[derive(Debug, Clone)]
 pub enum BackendResult {
-    SearchResults(u64, Vec<Track>, crate::infrastructure::providers::SearchTab),
-    SearchResultsAppend(u64, Vec<Track>, crate::infrastructure::providers::SearchTab),
+    SearchResults(u64, crate::infrastructure::providers::SearchTab),
+    SearchResultsAppend(u64, crate::infrastructure::providers::SearchTab),
     RadioResults(u64, Vec<Track>),
     BrowseResults(u64, Vec<Track>, Option<crate::domain::catalog::AlbumMeta>),
     DownloadComplete(Track, String),

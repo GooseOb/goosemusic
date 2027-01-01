@@ -24,7 +24,7 @@ pub fn search(
     query: &str,
     scope: SearchScope,
     offset: usize,
-) -> Result<(Vec<Track>, SearchTab)> {
+) -> Result<SearchTab> {
     match provider {
         ProviderId::YouTube => youtube::search(query, scope, offset),
         ProviderId::SoundCloud => soundcloud::search(query, scope, offset),
@@ -39,7 +39,7 @@ pub fn search(
             jellyfin::search(provider, query, scope, offset)
         }
         ProviderId::Custom(CustomProviderKind::S3, _) | ProviderId::Local => {
-            Ok((Vec::new(), SearchTab::Songs))
+            Ok(SearchTab::Songs(Vec::new()))
         }
     }
 }
@@ -56,10 +56,10 @@ pub fn search_more(
     query: &str,
     scope: SearchScope,
     offset: usize,
-) -> Result<(Vec<Track>, SearchTab)> {
+) -> Result<SearchTab> {
     if !matches!(scope, SearchScope::Songs | SearchScope::Videos) {
         return match provider {
-            ProviderId::YouTube | ProviderId::Local => Ok((Vec::new(), scope.into())),
+            ProviderId::YouTube | ProviderId::Local => Ok(scope.into()),
             _ => search(provider, query, scope, offset),
         };
     }
@@ -78,7 +78,13 @@ pub fn search_more(
         }
         ProviderId::Custom(CustomProviderKind::S3, _) | ProviderId::Local => Vec::new(),
     };
-    Ok((tracks, scope.into()))
+    Ok(match scope {
+        SearchScope::Songs => SearchTab::Songs(tracks),
+        SearchScope::Videos => SearchTab::Videos(tracks),
+        SearchScope::Artists => SearchTab::Artists(Vec::new()),
+        SearchScope::Albums => SearchTab::Albums(Vec::new()),
+        SearchScope::Playlists => SearchTab::Playlists(Vec::new()),
+    })
 }
 
 /// Drop the cached contents of one server playlist before a manual refresh.

@@ -190,10 +190,7 @@ impl ThumbnailIndex {
     }
 
     pub fn get(&self, provider: ProviderId, id: &str) -> Option<&PathBuf> {
-        match self.entries.get(&provider)?.get(id)? {
-            LoadState::Ready(path) => Some(path),
-            LoadState::Loading | LoadState::Failed(_) => None,
-        }
+        self.entries.get(&provider)?.get(id)?.as_ready()
     }
 
     pub fn ensure(&mut self, provider: ProviderId, id: &str, url: &str) {

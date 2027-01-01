@@ -443,7 +443,13 @@ mod tests {
             Message::SearchLoadMore(pane),
             Message::SearchHistorySelected(pos),
             Message::DeleteSearchHistory(pos),
-            Message::Browse(pane, ViewKind::Downloads, ProviderId::YouTube),
+            Message::Browse(
+                pane,
+                ViewKind::Downloads(
+                    crate::presentation::model::view_data::DownloadsData::default(),
+                ),
+                ProviderId::YouTube,
+            ),
             Message::ArtistSectionProviderChanged(
                 pane,
                 ArtistSectionKind::Popular,

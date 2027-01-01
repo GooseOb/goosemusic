@@ -238,17 +238,14 @@ fn search_page(offset: usize) -> CollectionParams {
     )
 }
 
-pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Track>, SearchTab)> {
+pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<SearchTab> {
     match scope {
         SearchScope::Songs | SearchScope::Videos => {
-            Ok((search_tracks(query, offset)?, SearchTab::Songs))
+            Ok(SearchTab::Songs(search_tracks(query, offset)?))
         }
-        SearchScope::Artists => Ok((Vec::new(), SearchTab::Artists(search_users(query, offset)?))),
-        SearchScope::Albums => Ok((Vec::new(), SearchTab::Albums(search_albums(query, offset)?))),
-        SearchScope::Playlists => Ok((
-            Vec::new(),
-            SearchTab::Playlists(search_playlists(query, offset)?),
-        )),
+        SearchScope::Artists => Ok(SearchTab::Artists(search_users(query, offset)?)),
+        SearchScope::Albums => Ok(SearchTab::Albums(search_albums(query, offset)?)),
+        SearchScope::Playlists => Ok(SearchTab::Playlists(search_playlists(query, offset)?)),
     }
 }
 

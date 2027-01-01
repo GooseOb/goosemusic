@@ -131,9 +131,9 @@ fn fetch_artist(id: &str) -> Result<bandcamp::Artist> {
     }
 }
 
-pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Track>, SearchTab)> {
+pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<SearchTab> {
     if offset > 0 {
-        return Ok((Vec::new(), scope.into()));
+        return Ok(scope.into());
     }
     let items = block_on(bandcamp::search(query))?;
     match scope {
@@ -154,7 +154,7 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Tra
                 })
                 .take(SEARCH_PAGE_SIZE)
                 .collect();
-            Ok((Vec::new(), SearchTab::Artists(cards)))
+            Ok(SearchTab::Artists(cards))
         }
         SearchScope::Albums => {
             let cards = items
@@ -173,7 +173,7 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Tra
                 })
                 .take(SEARCH_PAGE_SIZE)
                 .collect();
-            Ok((Vec::new(), SearchTab::Albums(cards)))
+            Ok(SearchTab::Albums(cards))
         }
         _ => {
             let direct: Vec<(u64, u64)> = items
@@ -221,13 +221,13 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Tra
                 })
                 .take(SEARCH_PAGE_SIZE)
                 .collect();
-            Ok((tracks, SearchTab::Songs))
+            Ok(SearchTab::Songs(tracks))
         }
     }
 }
 
 pub fn search_more(query: &str, offset: usize) -> Result<Vec<Track>> {
-    Ok(search(query, SearchScope::Songs, offset)?.0)
+    Ok(search(query, SearchScope::Songs, offset)?.tracks().to_vec())
 }
 
 /// Home row: Bandcamp's "new releases" discover shelf.

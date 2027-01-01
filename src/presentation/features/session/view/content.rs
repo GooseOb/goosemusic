@@ -48,7 +48,7 @@ pub(super) fn view_main_content(
             }
         }
         ViewKind::Playlist(entry) => view_playlist(player, pane, entry),
-        ViewKind::Downloads => view_downloads(player, pane),
+        ViewKind::Downloads(_) => view_downloads(player, pane),
         ViewKind::Trashbin => view_trashbin(player, pane),
         ViewKind::Settings => view_settings(player),
         ViewKind::Stats(data) => view_stats(player, pane, data),

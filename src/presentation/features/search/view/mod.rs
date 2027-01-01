@@ -13,7 +13,7 @@ use iced::{
 
 use self::results::{view_search_card_tab, view_search_track_tab};
 use crate::{
-    infrastructure::{providers, support::load_state::LoadState},
+    infrastructure::{providers, providers::SearchTab, support::load_state::LoadState},
     presentation::{
         icons,
         model::{
@@ -134,15 +134,13 @@ pub(crate) fn view_search<'a>(
     pane: PaneId,
     search: &'a SearchData,
 ) -> Element<'a, Message, AppTheme> {
-    let tab = &search.tab;
-    let content = &player.view_data_in(pane).content;
-    match content {
+    match &search.tab {
         LoadState::Failed(e) => empty_state((player.strings.search_failed)(e)),
         LoadState::Loading => loading_state(player.strings.searching),
-        LoadState::Ready(results) if tab.is_track_tab() => {
-            view_search_track_tab(player, pane, search, results)
+        LoadState::Ready(tab @ (SearchTab::Songs(_) | SearchTab::Videos(_))) => {
+            view_search_track_tab(player, pane, search, tab.tracks())
         }
-        LoadState::Ready(_) => view_search_card_tab(player, pane, search, tab),
+        LoadState::Ready(tab) => view_search_card_tab(player, pane, search, tab),
     }
 }
 

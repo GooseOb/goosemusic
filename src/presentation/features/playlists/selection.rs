@@ -160,7 +160,7 @@ impl MusicPlayer {
         };
         let is_trashbin = matches!(view.kind, ViewKind::Trashbin);
         let download_keys: Option<Vec<String>> =
-            matches!(view.kind, ViewKind::Downloads).then(|| {
+            matches!(view.kind, ViewKind::Downloads(_)).then(|| {
                 indices
                     .iter()
                     .filter_map(|&i| {
@@ -191,7 +191,7 @@ impl MusicPlayer {
             RECENT_PANE_ID => self.handle_remove_from_recent_batch(&indices),
             _ => {
                 let removable = match &self.view_data_in(pane).kind {
-                    ViewKind::Playlist(_) | ViewKind::Downloads | ViewKind::Trashbin => true,
+                    ViewKind::Playlist(_) | ViewKind::Downloads(_) | ViewKind::Trashbin => true,
                     ViewKind::PlaylistView(r) => {
                         providers::capabilities(r.provider).server_playlists
                     }

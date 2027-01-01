@@ -67,8 +67,8 @@ fn save_as_playlist_button<'a>(
     pane: PaneId,
 ) -> Option<Element<'a, Message, AppTheme>> {
     matches!(
-        &player.view_data_in(pane).content,
-        LoadState::Ready(tracks) if !tracks.is_empty()
+        player.view_data_in(pane).load_state(),
+        Some(LoadState::Ready(tracks)) if !tracks.is_empty()
     )
     .then(|| {
         text_button(player.strings.save_as_playlist)
@@ -183,11 +183,14 @@ pub(crate) fn view_track_page<'a>(
             .chain(save_as_playlist_button(player, pane)),
     );
 
-    let track_list =
-        match load_state_tracks(&player.view_data_in(pane).content, player.strings, loading) {
-            Ok(tracks) => view_track_list(tracks, player, pane, 0),
-            Err(el) => el,
-        };
+    let content = player
+        .view_data_in(pane)
+        .load_state()
+        .expect("view_track_page requires a track-list view");
+    let track_list = match load_state_tracks(content, player.strings, loading) {
+        Ok(tracks) => view_track_list(tracks, player, pane, 0),
+        Err(el) => el,
+    };
 
     Column::with_children([player.strings.direction.leading(header), track_list]).into()
 }

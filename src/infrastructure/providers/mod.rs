@@ -108,14 +108,35 @@ mod tests {
     #[test]
     fn a_card_page_only_extends_its_own_tab() {
         let mut tab = SearchTab::Artists(vec![card("a")]);
-        tab.append_cards(SearchTab::Artists(vec![card("b")]));
-        assert_eq!(tab.card_count(), Some(2));
+        tab.append_page(SearchTab::Artists(vec![card("b")]));
+        assert_eq!(tab.count(), 2);
 
         // A page of another kind cannot land in this list.
-        tab.append_cards(SearchTab::Albums(vec![card("c")]));
-        tab.append_cards(SearchTab::Songs);
-        assert_eq!(tab.card_count(), Some(2));
+        tab.append_page(SearchTab::Albums(vec![card("c")]));
+        tab.append_page(SearchTab::Songs(Vec::new()));
+        assert_eq!(tab.count(), 2);
         assert!(matches!(tab, SearchTab::Artists(_)));
+    }
+
+    #[test]
+    fn search_tab_round_trips_and_reads_legacy_track_tab_names() {
+        let tab = SearchTab::Songs(vec![crate::domain::library::Track {
+            title: "a".into(),
+            ..Default::default()
+        }]);
+        let json = serde_json::to_string(&tab).unwrap();
+        let restored: SearchTab = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.count(), 1);
+        assert_eq!(restored.tracks()[0].title, "a");
+
+        assert_eq!(
+            serde_json::from_str::<SearchTab>("\"Songs\"").unwrap(),
+            SearchTab::Songs(Vec::new())
+        );
+        assert_eq!(
+            serde_json::from_str::<SearchTab>("\"Videos\"").unwrap(),
+            SearchTab::Videos(Vec::new())
+        );
     }
 
     #[test]
@@ -136,10 +157,10 @@ mod tests {
         // YouTube's card tabs come from a one-shot InnerTube search, so asking
         // for another page answers empty (which terminates the paging) without
         // reaching yt-dlp.
-        let (tracks, tab) =
+        let tab =
             search_more(ProviderId::YouTube, "night drive", SearchScope::Artists, 10).unwrap();
-        assert!(tracks.is_empty());
-        assert_eq!(tab.card_count(), Some(0));
+        assert!(tab.cards().is_empty());
+        assert_eq!(tab.count(), 0);
         assert_eq!(SearchScope::from(&tab), SearchScope::Artists);
     }
 }

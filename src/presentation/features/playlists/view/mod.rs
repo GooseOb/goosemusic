@@ -7,19 +7,16 @@ use iced::{
 pub(crate) mod delete;
 pub(crate) mod import;
 
-use crate::{
-    infrastructure::support::load_state::LoadState,
-    presentation::{
-        icons,
-        model::{pane::PaneId, view_data::PlaylistEntry, Message, MusicPlayer},
-        theme,
-        theme::AppTheme,
-        ui::{
-            styles::{fg_secondary, icon_style_fg, icon_style_fg_muted},
-            widgets::{
-                empty_state, icon_button_delete, track_page_header, view_track_list, PageThumbnail,
-                PageTitle, TrackPage,
-            },
+use crate::presentation::{
+    icons,
+    model::{pane::PaneId, view_data::PlaylistEntry, Message, MusicPlayer},
+    theme,
+    theme::AppTheme,
+    ui::{
+        styles::{fg_secondary, icon_style_fg, icon_style_fg_muted},
+        widgets::{
+            empty_state, icon_button_delete, track_page_header, view_track_list, PageThumbnail,
+            PageTitle, TrackPage,
         },
     },
 };
@@ -123,11 +120,11 @@ pub(crate) fn view_downloads(player: &MusicPlayer, pane: PaneId) -> Element<'_, 
         .align_y(alignment::Vertical::Center)
         .padding([theme::SPACING_SM, theme::SPACING_XL]);
 
-    let track_list = match &player.view_data_in(pane).content {
-        LoadState::Ready(tracks) if !tracks.is_empty() => {
-            view_track_list(tracks.as_slice(), player, pane, 0)
-        }
-        _ => empty_state(tr.no_downloaded_tracks),
+    let tracks = player.view_data_in(pane).tracks();
+    let track_list = if tracks.is_empty() {
+        empty_state(tr.no_downloaded_tracks)
+    } else {
+        view_track_list(tracks, player, pane, 0)
     };
 
     Column::with_children([dir.leading(header), track_list]).into()

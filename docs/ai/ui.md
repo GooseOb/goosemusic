@@ -300,7 +300,7 @@ in the view.
 
 - a continue strip and local rails (recently played, playlists, library,
   downloads) — read straight from their stores in the view, never stored;
-- the pane's single real track list (Quick picks, in `ViewData.content`, capped at
+- the pane's single real track list (Quick picks, in `HomeData.quick_picks`, capped at
   8 visible rows so the page scrolls around it);
 - one horizontal rail per provider row (`HomeData.sections`, whose
   `HomeSection.data` is an `Arc<HomeSectionData>` shared with the `home_cache.json`

@@ -145,8 +145,8 @@ from any provider. They are cached with etag/dirty state in `s3_playlists.json`
   track-change time and refuses to play them in place. It is an order-free
   `Vec<Track>` plus a serde-skipped `HashSet` cache-key index (rebuilt by
   `after_load`) so membership is O(1).
-- `Downloads`: `DownloadRegistry` is synced into the Downloads view's
-  `ViewData.tracks` by the tick.
+- `Downloads`: `DownloadRegistry` is synced into the Downloads view's own
+  track list by the tick.
 - `HomeCache`: the persisted Home feed, painted immediately and refreshed per
   provider; see [ui.md](ui.md#home).
 - `Session`: the live session (panes, split tree, queue, volume, repeat, library

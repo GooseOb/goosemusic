@@ -316,6 +316,7 @@ fn reordering_a_server_playlist_view_moves_its_rows() {
             provider,
             thumbnail: String::new(),
             url: String::new(),
+            tracks: crate::infrastructure::support::load_state::LoadState::Loading,
         }),
         ..Default::default()
     };

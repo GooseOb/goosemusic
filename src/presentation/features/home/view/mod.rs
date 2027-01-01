@@ -45,7 +45,7 @@ pub(crate) fn view_home(player: &MusicPlayer, pane: PaneId) -> Element<'_, Messa
         return text(tr.nothing_here).into();
     };
 
-    let quick_tracks = match &view.content {
+    let quick_tracks = match &home.quick_picks {
         LoadState::Ready(tracks) if !tracks.is_empty() => Some(tracks.as_slice()),
         _ => None,
     };
@@ -67,9 +67,8 @@ pub(crate) fn view_home(player: &MusicPlayer, pane: PaneId) -> Element<'_, Messa
         .height(Length::Fixed(theme::ROW_HEIGHT * rows as f32))
         .into()
     });
-    let loading =
-        (quick_tracks.is_none() && matches!(view.content, LoadState::Loading) && home.is_loading())
-            .then(|| crate::presentation::ui::widgets::loading_state(tr.loading));
+    let loading = (quick_tracks.is_none() && home.quick_picks.is_loading() && home.is_loading())
+        .then(|| crate::presentation::ui::widgets::loading_state(tr.loading));
 
     let mut block: Option<ProviderId> = None;
     let sections = home.sections.iter().flat_map(|section| {

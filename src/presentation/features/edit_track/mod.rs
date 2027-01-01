@@ -182,7 +182,7 @@ impl MusicPlayer {
         thread::spawn(move || {
             let results = match crate::infrastructure::providers::search(provider, &query, scope, 0)
             {
-                Ok((tracks, _tab)) => Ok(tracks),
+                Ok(tab) => Ok(tab.tracks().to_vec()),
                 Err(e) => Err(e.into()),
             };
             let _ = tx.send(BackendResult::ManualSearchResults { rid, results });

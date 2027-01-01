@@ -7,7 +7,13 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::domain::catalog::{HomeSection, HomeSectionKey, ProviderId};
+use crate::{
+    domain::{
+        catalog::{HomeSection, HomeSectionKey, ProviderId},
+        library::Track,
+    },
+    infrastructure::support::load_state::LoadState,
+};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HomeData {
@@ -23,11 +29,14 @@ pub struct HomeData {
     /// are still coming.
     #[serde(skip)]
     pub pending: usize,
-    /// Which provider supplied the quick-pick list: its tracks live in the
-    /// view's `content`, so the section itself never reaches `sections` and
+    /// Which provider supplied the quick-pick list: its tracks live in
+    /// `quick_picks`, so the section itself never reaches `sections` and
     /// the view needs this to label the row.
     #[serde(skip)]
     pub quick_picks_provider: Option<ProviderId>,
+    /// The pane's single real track list (Quick picks).
+    #[serde(default)]
+    pub quick_picks: LoadState<Vec<Track>>,
 }
 
 impl HomeData {
