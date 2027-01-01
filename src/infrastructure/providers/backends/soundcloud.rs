@@ -23,7 +23,7 @@ use rsoundcloud::{
 
 use crate::{
     domain::{
-        catalog::{CardData, ProviderId, SearchScope},
+        catalog::{AlbumMeta, CardData, ProviderId, SearchScope},
         library::{LibraryKind, Track},
     },
     infrastructure::{
@@ -106,7 +106,7 @@ impl From<&BasicTrack> for Track {
 }
 
 /// Run an async `rsoundcloud` call to completion on the shared runtime.
-fn block_on_sc<F, T, E>(fut: F) -> Result<T>
+fn block_on<F, T, E>(fut: F) -> Result<T>
 where
     F: std::future::Future<Output = std::result::Result<T, E>>,
     E: std::fmt::Display,
@@ -120,7 +120,7 @@ static CLIENT_ID: OnceLock<String> = OnceLock::new();
 
 /// A ready `SoundCloudClient`. The `client_id` scrape happens once per process
 /// and is reused afterwards instead of re-scraping on every search/browse.
-async fn sc_client() -> rsoundcloud::ClientResult<SoundCloudClient> {
+async fn client() -> rsoundcloud::ClientResult<SoundCloudClient> {
     if let Some(id) = CLIENT_ID.get() {
         return SoundCloudClient::new(Some(id.clone()), None).await;
     }
@@ -148,7 +148,7 @@ pub fn home_sections() -> Result<Vec<crate::domain::catalog::HomeSection>> {
 fn trending_tracks(limit: usize) -> Result<Vec<Track>> {
     // Populates `CLIENT_ID` on first use (this is the same scrape a search
     // would do).
-    let _ = block_on_sc(sc_client());
+    let _ = block_on(client());
     let client_id = CLIENT_ID
         .get()
         .cloned()
@@ -173,7 +173,7 @@ fn trending_tracks(limit: usize) -> Result<Vec<Track>> {
         .into_iter()
         .flatten()
     {
-        if let Some(track) = entry.get("track").and_then(chart_track) {
+        if let Some(track) = entry.get("track").and_then(track_from_chart) {
             out.push(track);
         }
         if out.len() >= limit {
@@ -183,7 +183,7 @@ fn trending_tracks(limit: usize) -> Result<Vec<Track>> {
     Ok(out)
 }
 
-fn chart_track(track: &serde_json::Value) -> Option<Track> {
+fn track_from_chart(track: &serde_json::Value) -> Option<Track> {
     let id = track.get("id")?.as_u64()?;
     let title = track
         .get("title")
@@ -238,51 +238,23 @@ fn search_page(offset: usize) -> CollectionParams {
     )
 }
 
-pub fn search(query: &str, scope: SearchScope, offset: usize) -> (Vec<Track>, SearchTab) {
+pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Track>, SearchTab)> {
     match scope {
-        SearchScope::Songs => match search_tracks(query, offset) {
-            Ok(tracks) => (tracks, SearchTab::Songs),
-            Err(e) => {
-                tracing::warn!("SoundCloud song search failed: {e:#}");
-                (Vec::new(), SearchTab::Songs)
-            }
-        },
-        SearchScope::Artists => match search_users(query, offset) {
-            Ok(cards) => (Vec::new(), SearchTab::Artists(cards)),
-            Err(e) => {
-                tracing::warn!("SoundCloud artist search failed: {e:#}");
-                (Vec::new(), SearchTab::Artists(Vec::new()))
-            }
-        },
-        SearchScope::Albums => match search_albums(query, offset) {
-            Ok(cards) => (Vec::new(), SearchTab::Albums(cards)),
-            Err(e) => {
-                tracing::warn!("SoundCloud album search failed: {e:#}");
-                (Vec::new(), SearchTab::Albums(Vec::new()))
-            }
-        },
-        SearchScope::Playlists => match search_playlists(query, offset) {
-            Ok(cards) => (Vec::new(), SearchTab::Playlists(cards)),
-            Err(e) => {
-                tracing::warn!("SoundCloud playlist search failed: {e:#}");
-                (Vec::new(), SearchTab::Playlists(Vec::new()))
-            }
-        },
-        // Defensive fallback for any scope SoundCloud doesn't expose (e.g.
-        // Videos): treat it as a song search.
-        SearchScope::Videos => match search_tracks(query, offset) {
-            Ok(tracks) => (tracks, SearchTab::Songs),
-            Err(e) => {
-                tracing::warn!("SoundCloud song search failed: {e:#}");
-                (Vec::new(), SearchTab::Songs)
-            }
-        },
+        SearchScope::Songs | SearchScope::Videos => {
+            Ok((search_tracks(query, offset)?, SearchTab::Songs))
+        }
+        SearchScope::Artists => Ok((Vec::new(), SearchTab::Artists(search_users(query, offset)?))),
+        SearchScope::Albums => Ok((Vec::new(), SearchTab::Albums(search_albums(query, offset)?))),
+        SearchScope::Playlists => Ok((
+            Vec::new(),
+            SearchTab::Playlists(search_playlists(query, offset)?),
+        )),
     }
 }
 
 fn search_tracks(query: &str, offset: usize) -> Result<Vec<Track>> {
-    let tracks = block_on_sc(async {
-        let client = sc_client().await?;
+    let tracks = block_on(async {
+        let client = client().await?;
         client
             .search_tracks(query.to_string(), search_page(offset))
             .await
@@ -291,8 +263,8 @@ fn search_tracks(query: &str, offset: usize) -> Result<Vec<Track>> {
 }
 
 fn search_users(query: &str, offset: usize) -> Result<Vec<CardData>> {
-    let cards = block_on_sc(async {
-        let client = sc_client().await?;
+    let cards = block_on(async {
+        let client = client().await?;
         client
             .search_users(query.to_string(), search_page(offset))
             .await
@@ -301,8 +273,8 @@ fn search_users(query: &str, offset: usize) -> Result<Vec<CardData>> {
 }
 
 fn search_albums(query: &str, offset: usize) -> Result<Vec<CardData>> {
-    let sets = block_on_sc(async {
-        let client = sc_client().await?;
+    let sets = block_on(async {
+        let client = client().await?;
         client
             .search_albums(query.to_string(), search_page(offset))
             .await
@@ -315,8 +287,8 @@ fn search_albums(query: &str, offset: usize) -> Result<Vec<CardData>> {
 }
 
 fn search_playlists(query: &str, offset: usize) -> Result<Vec<CardData>> {
-    let sets = block_on_sc(async {
-        let client = sc_client().await?;
+    let sets = block_on(async {
+        let client = client().await?;
         client
             .search_playlists(query.to_string(), search_page(offset))
             .await
@@ -327,34 +299,34 @@ fn search_playlists(query: &str, offset: usize) -> Result<Vec<CardData>> {
         .collect())
 }
 
-pub fn search_more(query: &str, offset: usize) -> Vec<Track> {
-    search_tracks(query, offset).unwrap_or_default()
+pub fn search_more(query: &str, offset: usize) -> Result<Vec<Track>> {
+    search_tracks(query, offset)
 }
 
 /// Browse a `SoundCloud` artist, album, or playlist by id.
 /// - `"artist"` → the artist's tracks (mirrors `YouTube`'s artist drill-down)
 /// - `"album"` / `"playlist"` → the set's tracks (both share one endpoint)
-pub fn browse(id: &str, kind: &str) -> Result<Vec<Track>> {
+pub fn browse(id: &str, kind: &str) -> Result<(Vec<Track>, Option<AlbumMeta>)> {
     let parsed: u64 = id
         .parse()
         .with_context(|| format!("Invalid SoundCloud id: {id}"))?;
     if kind == "artist" {
-        let tracks = block_on_sc(async {
-            let client = sc_client().await?;
+        let tracks = block_on(async {
+            let client = client().await?;
             client.get_user_tracks(ResourceId::Id(parsed)).await
         })?;
-        Ok(tracks.iter().map(Track::from).collect())
+        Ok((tracks.iter().map(Track::from).collect(), None))
     } else {
-        let tracks = block_on_sc(async {
-            let client = sc_client().await?;
+        let tracks = block_on(async {
+            let client = client().await?;
             client.get_playlist_tracks(ResourceId::Id(parsed)).await
         })?;
-        Ok(tracks.iter().map(Track::from).collect())
+        Ok((tracks.iter().map(Track::from).collect(), None))
     }
 }
 
 /// Per-endpoint section fetches; each returns just its section's data.
-async fn header_data(client: &SoundCloudClient, id: u64) -> Result<ArtistHeader> {
+async fn artist_header(client: &SoundCloudClient, id: u64) -> Result<ArtistHeader> {
     let user = retry(3, &mut || client.get_user(ResourceId::Id(id)))
         .await
         .map_err(|e| anyhow::anyhow!("{e:?}"))?;
@@ -368,7 +340,7 @@ async fn header_data(client: &SoundCloudClient, id: u64) -> Result<ArtistHeader>
     })
 }
 
-async fn popular_tracks(client: &SoundCloudClient, id: u64) -> Result<Vec<Track>> {
+async fn artist_popular(client: &SoundCloudClient, id: u64) -> Result<Vec<Track>> {
     let tracks = retry(3, &mut || {
         client.get_user_popular_tracks(ResourceId::Id(id))
     })
@@ -377,7 +349,7 @@ async fn popular_tracks(client: &SoundCloudClient, id: u64) -> Result<Vec<Track>
     Ok(tracks.iter().map(Track::from).collect())
 }
 
-async fn album_cards(
+async fn artist_albums(
     client: &SoundCloudClient,
     id: u64,
 ) -> Result<Vec<crate::infrastructure::providers::ArtistAlbumCard>> {
@@ -400,7 +372,7 @@ async fn album_cards(
         .collect())
 }
 
-async fn playlist_cards(client: &SoundCloudClient, id: u64) -> Result<Vec<CardData>> {
+async fn artist_playlists(client: &SoundCloudClient, id: u64) -> Result<Vec<CardData>> {
     let playlists = retry(3, &mut || client.get_user_playlists(ResourceId::Id(id)))
         .await
         .map_err(|e| anyhow::anyhow!("{e:?}"))?;
@@ -464,7 +436,7 @@ pub fn fetch_artist_kinds(
     };
     // Client init failing must fail every requested kind — an early return
     // would leave the channel empty and the sections stuck in Loading.
-    let client = match block_on_sc(sc_client()) {
+    let client = match block_on(client()) {
         Ok(client) => std::sync::Arc::new(client),
         Err(e) => {
             let msg = ProviderError::from_text(format!("{e:#}"));
@@ -474,7 +446,7 @@ pub fn fetch_artist_kinds(
             return;
         }
     };
-    let _ = block_on_sc(async {
+    let _ = block_on(async {
         let mut handles = Vec::new();
         macro_rules! kind_task {
             ($kind:expr, $fetch:expr, $map:expr) => {
@@ -494,10 +466,12 @@ pub fn fetch_artist_kinds(
                 }
             };
         }
-        kind_task!(K::Header, header_data, |header| D::Header(Box::new(header)));
-        kind_task!(K::Popular, popular_tracks, D::Tracks);
-        kind_task!(K::Albums, album_cards, D::Albums);
-        kind_task!(K::Playlists, playlist_cards, D::Playlists);
+        kind_task!(K::Header, artist_header, |header| D::Header(Box::new(
+            header
+        )));
+        kind_task!(K::Popular, artist_popular, D::Tracks);
+        kind_task!(K::Albums, artist_albums, D::Albums);
+        kind_task!(K::Playlists, artist_playlists, D::Playlists);
         kind_task!(K::Related, related_artists, D::Related);
         for (kind, handle) in handles {
             // A panicked task would otherwise strand its section in Loading.

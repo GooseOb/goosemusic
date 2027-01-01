@@ -128,7 +128,7 @@ fn artist_pairs(artists: &[MusicArtistRef]) -> Vec<(String, String)> {
         .collect()
 }
 
-fn build_track(
+fn track_from_parts(
     video_id: &str,
     title: String,
     artists: Vec<(String, String)>,
@@ -152,7 +152,7 @@ fn build_track(
     )
 }
 
-fn typed_tracks(items: &[MusicTrackItem]) -> Vec<Track> {
+fn tracks_from_items(items: &[MusicTrackItem]) -> Vec<Track> {
     items
         .iter()
         .filter_map(|item| track_from_item(item, None, &[]))
@@ -178,7 +178,7 @@ fn track_from_item(
             id: album.browse_id.clone().unwrap_or_default(),
         })
     });
-    Some(build_track(
+    Some(track_from_parts(
         &item.video_id,
         item.title.clone(),
         artist_pairs(source),
@@ -406,7 +406,7 @@ fn browse_playlist(id: &str) -> Result<(Vec<Track>, Option<AlbumMeta>)> {
         return Ok((tracks, None));
     }
     if let Some(radio_id) = radio_id_from_playlist(id) {
-        let tracks = radio_tracks(radio_id)?;
+        let tracks = fetch_playlist_radio(radio_id)?;
         if !tracks.is_empty() {
             return Ok((tracks, None));
         }
@@ -443,34 +443,34 @@ fn load_artist(id: &str) -> Result<MusicArtistPage> {
     })
 }
 
-fn artist_songs(artist: &MusicArtistPage) -> Vec<Track> {
+fn artist_tracks(artist: &MusicArtistPage) -> Vec<Track> {
     let Some(playlist_id) = artist.songs_playlist_id.as_deref() else {
-        return top_song_tracks(artist);
+        return tracks_from_top_songs(artist);
     };
     let Ok(session) = session() else {
-        return top_song_tracks(artist);
+        return tracks_from_top_songs(artist);
     };
     match run_innertube(raw_browse(session, playlist_browse_id(playlist_id))) {
         Ok(raw) => {
             let tracks = raw_tracks(&raw);
             if tracks.is_empty() {
-                top_song_tracks(artist)
+                tracks_from_top_songs(artist)
             } else {
                 tracks
             }
         }
-        Err(_) => top_song_tracks(artist),
+        Err(_) => tracks_from_top_songs(artist),
     }
 }
 
 fn load_artist_and_songs(id: &str) -> Result<(MusicArtistPage, Vec<Track>)> {
     let artist = load_artist(id)?;
-    let songs = artist_songs(&artist);
+    let songs = artist_tracks(&artist);
     Ok((artist, songs))
 }
 
-fn top_song_tracks(artist: &MusicArtistPage) -> Vec<Track> {
-    typed_tracks(&artist.top_songs)
+fn tracks_from_top_songs(artist: &MusicArtistPage) -> Vec<Track> {
+    tracks_from_items(&artist.top_songs)
 }
 
 fn fetch_home_and_explore(session: Arc<Session>) -> Result<(Value, Value)> {
@@ -570,7 +570,7 @@ pub fn fetch_artist_page(id: &str, kinds: &[ArtistDataKind]) -> Result<ArtistPag
         }
     };
     let songs = if ArtistDataKind::Popular.wanted(kinds) {
-        artist_songs(&artist)
+        artist_tracks(&artist)
     } else {
         Vec::new()
     };
@@ -925,7 +925,7 @@ fn track_from_ytdlp(item: YTDLPSearchResult) -> Option<Track> {
     } else {
         vec![(item.channel, item.channel_id.unwrap_or_default())]
     };
-    Some(build_track(
+    Some(track_from_parts(
         &item.id,
         item.title,
         artists,
@@ -1084,7 +1084,7 @@ fn fetch_batch_metadata(
     results
 }
 
-fn song_radio(video_id: &str) -> Result<Vec<Track>> {
+fn fetch_song_radio(video_id: &str) -> Result<Vec<Track>> {
     let session = session()?;
     let video_id = video_id.to_string();
     let page = run_innertube(async move {
@@ -1093,13 +1093,13 @@ fn song_radio(video_id: &str) -> Result<Vec<Track>> {
             .await
             .map_err(anyhow::Error::from)
     })?;
-    Ok(typed_tracks(&page.tracks)
+    Ok(tracks_from_items(&page.tracks)
         .into_iter()
         .map(fill_default_thumbnail)
         .collect())
 }
 
-fn radio_tracks(playlist_id: &str) -> Result<Vec<Track>> {
+fn fetch_playlist_radio(playlist_id: &str) -> Result<Vec<Track>> {
     let session = session()?;
     let playlist_id = normalize_playlist_id(playlist_id).to_string();
     let raw = run_innertube(post_music(
@@ -1113,7 +1113,7 @@ fn radio_tracks(playlist_id: &str) -> Result<Vec<Track>> {
         }),
     ))?;
     let page = parse_music_watch_response(&raw, true).map_err(anyhow::Error::from)?;
-    Ok(typed_tracks(&page.tracks)
+    Ok(tracks_from_items(&page.tracks)
         .into_iter()
         .map(fill_default_thumbnail)
         .collect())
@@ -1125,7 +1125,7 @@ pub fn radio_song(video_id: &str) -> Result<Vec<Track>> {
     if video_id.is_empty() {
         return Ok(Vec::new());
     }
-    song_radio(video_id)
+    fetch_song_radio(video_id)
 }
 
 /// Build an artist radio from a real `YouTube` Music mix seeded by the artist's
@@ -1135,7 +1135,7 @@ pub fn radio_artist(browse_id: &str) -> Result<Vec<Track>> {
         return Ok(Vec::new());
     }
     if !browse_id.starts_with("UC") {
-        return radio_tracks(browse_id);
+        return fetch_playlist_radio(browse_id);
     }
     let session = session()?;
     let request_id = browse_id.to_string();
@@ -1146,14 +1146,14 @@ pub fn radio_artist(browse_id: &str) -> Result<Vec<Track>> {
             .map_err(anyhow::Error::from)
     })?;
     if let Some(radio_id) = artist.radio_id.as_deref().filter(|id| !id.is_empty()) {
-        return radio_tracks(radio_id);
+        return fetch_playlist_radio(radio_id);
     }
     if let Some(first) = artist
         .top_songs
         .first()
         .filter(|item| !item.video_id.is_empty())
     {
-        return song_radio(&first.video_id);
+        return fetch_song_radio(&first.video_id);
     }
     anyhow::bail!("YouTube Music has no radio for this artist");
 }
@@ -1167,10 +1167,13 @@ pub fn resolve_id(track: &Track) -> Result<Option<Track>> {
 }
 
 pub fn download(
-    video_url: &str,
+    track: &Track,
     download_dir: &std::path::Path,
     emit: &dyn Fn(ClientEvent),
 ) -> Result<String> {
+    let video_url = track
+        .provider_url(ProviderId::YouTube)
+        .unwrap_or_else(|| track.primary_url());
     let id = video_url
         .split("v=")
         .nth(1)
@@ -1180,7 +1183,7 @@ pub fn download(
     download_audio(video_url, output_path.to_string_lossy().as_ref(), emit)
 }
 
-pub fn download_audio(
+fn download_audio(
     video_url: &str,
     output_path: &str,
     emit: &dyn Fn(ClientEvent),
@@ -1426,7 +1429,7 @@ mod tests {
             "contents": {}
         });
         assert!(channel_popular(Vec::new(), Some(&artist)).is_empty());
-        let songs = typed_tracks(&[MusicTrackItem {
+        let songs = tracks_from_items(&[MusicTrackItem {
             video_id: "dQw4w9WgXcQ".into(),
             title: "A Song".into(),
             ..Default::default()

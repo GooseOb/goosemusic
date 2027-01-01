@@ -2,7 +2,7 @@
 
 use std::thread;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 
 use super::{
     artist_page,
@@ -27,8 +27,8 @@ pub fn search(
 ) -> Result<(Vec<Track>, SearchTab)> {
     match provider {
         ProviderId::YouTube => youtube::search(query, scope, offset),
-        ProviderId::SoundCloud => Ok(soundcloud::search(query, scope, offset)),
-        ProviderId::MusicBrainz => Ok(musicbrainz::search(query, scope, offset)),
+        ProviderId::SoundCloud => soundcloud::search(query, scope, offset),
+        ProviderId::MusicBrainz => musicbrainz::search(query, scope, offset),
         ProviderId::Bandcamp => bandcamp::search(query, scope, offset),
         ProviderId::Audius => audius::search(query, scope, offset),
         ProviderId::LastFm => lastfm::search(query, scope, offset),
@@ -65,8 +65,8 @@ pub fn search_more(
     }
     let tracks = match provider {
         ProviderId::YouTube => youtube::search_more(query, offset)?,
-        ProviderId::SoundCloud => soundcloud::search_more(query, offset),
-        ProviderId::MusicBrainz => musicbrainz::search_more(query, offset),
+        ProviderId::SoundCloud => soundcloud::search_more(query, offset)?,
+        ProviderId::MusicBrainz => musicbrainz::search_more(query, offset)?,
         ProviderId::Bandcamp => bandcamp::search_more(query, offset)?,
         ProviderId::Audius => audius::search_more(query, offset)?,
         ProviderId::LastFm => lastfm::search_more(query, offset)?,
@@ -128,8 +128,8 @@ pub fn browse(
 ) -> Result<(Vec<Track>, Option<AlbumMeta>)> {
     match provider {
         ProviderId::YouTube => youtube::browse(id, kind),
-        ProviderId::SoundCloud => Ok((soundcloud::browse(id, kind)?, None)),
-        ProviderId::MusicBrainz => Ok((musicbrainz::browse(id, kind)?, None)),
+        ProviderId::SoundCloud => soundcloud::browse(id, kind),
+        ProviderId::MusicBrainz => musicbrainz::browse(id, kind),
         ProviderId::Bandcamp => bandcamp::browse(id, kind),
         ProviderId::Audius => audius::browse(id, kind),
         ProviderId::LastFm => lastfm::browse(id, kind),
@@ -370,14 +370,8 @@ pub fn test_custom_provider(
     provider: &crate::infrastructure::data::custom_providers::CustomProvider,
 ) -> Result<String> {
     match provider.kind() {
-        CustomProviderKind::Subsonic => {
-            let http = provider.http().context("not an HTTP provider")?;
-            subsonic::test_connection(&http.server_url, &http.username, &http.password)
-        }
-        CustomProviderKind::Jellyfin => {
-            let http = provider.http().context("not an HTTP provider")?;
-            jellyfin::test_connection(&http.server_url, &http.username, &http.password)
-        }
+        CustomProviderKind::Subsonic => subsonic::test_connection(provider),
+        CustomProviderKind::Jellyfin => jellyfin::test_connection(provider),
         CustomProviderKind::S3 => s3::test_connection(provider),
     }
 }
@@ -459,12 +453,7 @@ pub fn download(
     emit: &dyn Fn(ClientEvent),
 ) -> Result<String> {
     match provider {
-        ProviderId::YouTube => {
-            let url = track
-                .provider_url(provider)
-                .unwrap_or_else(|| track.primary_url());
-            youtube::download(url, download_dir, emit)
-        }
+        ProviderId::YouTube => youtube::download(track, download_dir, emit),
         ProviderId::SoundCloud => soundcloud::download(track, download_dir),
         ProviderId::Bandcamp => bandcamp::download(track, download_dir),
         ProviderId::Audius => audius::download(track, download_dir),

@@ -1,9 +1,9 @@
 use std::collections::HashSet;
 
 use super::{
-    album_page_url, artist_page_url, artist_pairs, build_track, clean_home_subtitle, is_video_id,
-    parse_abbreviated_count, parse_duration_text, playlist_page_url, CardData, LibraryKind,
-    MusicArtistRef, ProviderId, Track, TrackAlbum, Value,
+    album_page_url, artist_page_url, artist_pairs, clean_home_subtitle, is_video_id,
+    parse_abbreviated_count, parse_duration_text, playlist_page_url, track_from_parts, CardData,
+    LibraryKind, MusicArtistRef, ProviderId, Track, TrackAlbum, Value,
 };
 
 pub(super) fn text_value(value: &Value) -> String {
@@ -309,7 +309,7 @@ pub(super) fn track_from_raw_row(
     if thumbnail.is_empty() {
         thumbnail = fallback_thumbnail.to_string();
     }
-    Some(build_track(
+    Some(track_from_parts(
         video_id,
         title,
         artist_pairs(&artists),
@@ -369,7 +369,7 @@ pub(super) fn track_from_two_row(
         artists = fallback_artists.to_vec();
     }
     let views = runs.map_or(0, |runs| views_from_runs(runs));
-    Some(build_track(
+    Some(track_from_parts(
         video_id,
         title,
         artist_pairs(&artists),

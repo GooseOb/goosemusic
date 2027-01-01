@@ -54,7 +54,7 @@ fn track_key(artist: &str, title: &str) -> String {
     format!("{artist}\u{1f}{title}")
 }
 
-fn str_field(v: &serde_json::Value, key: &str) -> String {
+fn text_field(v: &serde_json::Value, key: &str) -> String {
     v.get(key)
         .and_then(|x| x.as_str())
         .map_or_else(String::new, str::to_owned)
@@ -106,14 +106,14 @@ fn listeners(v: &serde_json::Value) -> u64 {
 }
 
 fn track_from_search(t: &serde_json::Value) -> Track {
-    let title = str_field(t, "name");
-    let artist = str_field(t, "artist");
+    let title = text_field(t, "name");
+    let artist = text_field(t, "artist");
     let artists = credited_artists(&artist);
     let play_count = listeners(t);
     Track::from_provider_artists_with_count(
         ProviderId::LastFm,
         track_key(&artist, &title),
-        str_field(t, "url"),
+        text_field(t, "url"),
         title,
         artists.clone(),
         0,
@@ -184,7 +184,7 @@ fn track_info(artist: &str, title: &str) -> TrackInfo {
             .filter(|url| !url.is_empty());
         let genres = collect(&["toptags", "tag"], track)
             .iter()
-            .map(|tag| str_field(tag, "name"))
+            .map(|tag| text_field(tag, "name"))
             .filter(|name| !name.is_empty())
             .collect();
         Some((art, genres))
@@ -299,7 +299,7 @@ fn artist_thumbnail(artist: &serde_json::Value) -> String {
     if !image.is_empty() {
         return image;
     }
-    let name = str_field(artist, "name");
+    let name = text_field(artist, "name");
     if name.is_empty() {
         return String::new();
     }
@@ -359,11 +359,11 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Tra
                     CardData::new(
                         LibraryKind::Artist,
                         ProviderId::LastFm,
-                        str_field(a, "name"),
-                        str_field(a, "name"),
+                        text_field(a, "name"),
+                        text_field(a, "name"),
                         "",
                         thumbnail,
-                        str_field(a, "url"),
+                        text_field(a, "url"),
                     )
                 })
                 .collect();
@@ -380,11 +380,11 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Tra
                     CardData::new(
                         LibraryKind::Album,
                         ProviderId::LastFm,
-                        format!("{}\u{1f}{}", str_field(a, "artist"), str_field(a, "name")),
-                        str_field(a, "name"),
-                        str_field(a, "artist"),
+                        format!("{}\u{1f}{}", text_field(a, "artist"), text_field(a, "name")),
+                        text_field(a, "name"),
+                        text_field(a, "artist"),
                         image_url(a),
-                        str_field(a, "url"),
+                        text_field(a, "url"),
                     )
                 })
                 .collect();
@@ -414,7 +414,7 @@ fn split_album_id(id: &str) -> Option<(String, String)> {
     Some((parts.next()?.to_string(), parts.next()?.to_string()))
 }
 
-fn album_tracks(artist: &str, album: &str, thumbnail: &str) -> Result<Vec<Track>> {
+fn fetch_album_tracks(artist: &str, album: &str, thumbnail: &str) -> Result<Vec<Track>> {
     let info = get(
         "album.getinfo",
         &[("artist", artist), ("album", album), ("autocorrect", "1")],
@@ -428,7 +428,7 @@ fn album_tracks(artist: &str, album: &str, thumbnail: &str) -> Result<Vec<Track>
     Ok(tracks
         .iter()
         .map(|t| {
-            let title = str_field(t, "name");
+            let title = text_field(t, "name");
             let track_artist = t
                 .get("artist")
                 .and_then(|a| a.get("name"))
@@ -476,7 +476,7 @@ pub fn browse(id: &str, kind: &str) -> Result<(Vec<Track>, Option<AlbumMeta>)> {
         let tracks = collect(&["toptracks", "track"], &top)
             .iter()
             .map(|t| {
-                let title = str_field(t, "name");
+                let title = text_field(t, "name");
                 let page = t
                     .get("url")
                     .and_then(|u| u.as_str())
@@ -518,11 +518,11 @@ pub fn browse(id: &str, kind: &str) -> Result<(Vec<Track>, Option<AlbumMeta>)> {
         return Ok((tracks, None));
     }
     let (artist, album) = split_album_id(id).context("bad Last.fm album id")?;
-    let tracks = album_tracks(&artist, &album, "")?;
+    let tracks = fetch_album_tracks(&artist, &album, "")?;
     Ok((tracks, None))
 }
 
-fn header_from_info(artist: &serde_json::Value) -> ArtistHeader {
+fn artist_header(artist: &serde_json::Value) -> ArtistHeader {
     let mut stats = Vec::new();
     let listener_count = listeners(artist);
     if listener_count > 0 {
@@ -551,7 +551,7 @@ fn header_from_info(artist: &serde_json::Value) -> ArtistHeader {
         let names: Vec<String> = tags
             .iter()
             .take(5)
-            .map(|t| str_field(t, "name"))
+            .map(|t| text_field(t, "name"))
             .filter(|n| !n.is_empty())
             .collect();
         if !names.is_empty() {
@@ -571,7 +571,7 @@ fn header_from_info(artist: &serde_json::Value) -> ArtistHeader {
     }
 }
 
-fn popular_from_top(id: &str) -> Vec<Track> {
+fn artist_popular(id: &str) -> Vec<Track> {
     let Ok(top) = get(
         "artist.gettoptracks",
         &[("artist", id), ("limit", "10"), ("autocorrect", "1")],
@@ -581,7 +581,7 @@ fn popular_from_top(id: &str) -> Vec<Track> {
     collect(&["toptracks", "track"], &top)
         .iter()
         .map(|t| {
-            let title = str_field(t, "name");
+            let title = text_field(t, "name");
             let page_url = t
                 .get("url")
                 .and_then(|u| u.as_str())
@@ -613,10 +613,10 @@ pub fn home_sections() -> Result<Vec<crate::domain::catalog::HomeSection>> {
     let cards = artists
         .iter()
         .zip(artist_thumbnails(artists))
-        .filter(|(artist, _)| !str_field(artist, "name").is_empty())
+        .filter(|(artist, _)| !text_field(artist, "name").is_empty())
         .take(24)
         .map(|(artist, thumbnail)| {
-            let name = str_field(artist, "name");
+            let name = text_field(artist, "name");
             CardData::new(
                 LibraryKind::Artist,
                 ProviderId::LastFm,
@@ -624,7 +624,7 @@ pub fn home_sections() -> Result<Vec<crate::domain::catalog::HomeSection>> {
                 name,
                 "",
                 thumbnail,
-                str_field(artist, "url"),
+                text_field(artist, "url"),
             )
         })
         .collect();
@@ -651,7 +651,7 @@ pub fn fetch_artist_page(
             .cloned()
             .unwrap_or(serde_json::Value::Null);
         if K::Header.wanted(kinds) {
-            page.header = Some(header_from_info(&artist));
+            page.header = Some(artist_header(&artist));
         }
         if K::Related.wanted(kinds) {
             let related = collect(&["similar", "artist"], &artist);
@@ -662,11 +662,11 @@ pub fn fetch_artist_page(
                 .map(|(a, thumbnail)| {
                     RelatedArtistCard::new(
                         ProviderId::LastFm,
-                        str_field(a, "name"),
-                        str_field(a, "name"),
+                        text_field(a, "name"),
+                        text_field(a, "name"),
                         "",
                         thumbnail,
-                        str_field(a, "url"),
+                        text_field(a, "url"),
                     )
                 })
                 .collect();
@@ -675,7 +675,7 @@ pub fn fetch_artist_page(
     let (popular, albums) = std::thread::scope(|s| {
         let popular = K::Popular
             .wanted(kinds)
-            .then(|| s.spawn(|| popular_from_top(id)))
+            .then(|| s.spawn(|| artist_popular(id)))
             .map(|h| h.join().unwrap_or_default());
         let albums = K::Albums
             .wanted(kinds)
@@ -691,12 +691,12 @@ pub fn fetch_artist_page(
                             .map(|a| {
                                 ArtistAlbumCard::new(
                                     ProviderId::LastFm,
-                                    format!("{}\u{1f}{}", id, str_field(a, "name")),
-                                    str_field(a, "name"),
+                                    format!("{}\u{1f}{}", id, text_field(a, "name")),
+                                    text_field(a, "name"),
                                     "Album",
                                     "",
                                     image_url(a),
-                                    str_field(a, "url"),
+                                    text_field(a, "url"),
                                 )
                             })
                             .collect::<Vec<_>>()
@@ -722,7 +722,7 @@ pub fn resolve_artist_id(name: &str) -> Result<Option<String>> {
             collect(&["results", "artistmatches", "artist"], &v)
                 .iter()
                 .next()
-                .map(|a| str_field(a, "name"))
+                .map(|a| text_field(a, "name"))
         })
         .filter(|n| !n.is_empty());
     Ok(found)
@@ -760,14 +760,14 @@ pub fn radio_song(id: &str) -> Result<Vec<Track>> {
     Ok(collect(&["similartracks", "track"], &similar)
         .iter()
         .map(|t| {
-            let name = str_field(t, "name");
+            let name = text_field(t, "name");
             let track_artist = t
                 .get("artist")
                 .and_then(|a| a.get("name"))
                 .and_then(|n| n.as_str())
                 .unwrap_or_default()
                 .to_string();
-            let page = str_field(t, "url");
+            let page = text_field(t, "url");
             let artists = credited_artists(&track_artist);
             Track::from_provider_artists(
                 ProviderId::LastFm,
@@ -791,7 +791,7 @@ pub fn radio_artist(id: &str) -> Result<Vec<Track>> {
         .map_or_default(|a| collect(&["similar", "artist"], a))
         .iter()
         .take(3)
-        .map(|a| str_field(a, "name"))
+        .map(|a| text_field(a, "name"))
         .filter(|n| !n.is_empty())
         .collect();
     let tracks: Vec<Track> = std::thread::scope(|s| {
@@ -808,8 +808,8 @@ pub fn radio_artist(id: &str) -> Result<Vec<Track>> {
                             .iter()
                             .take(7)
                             .map(|t| {
-                                let title = str_field(t, "name");
-                                let page = str_field(t, "url");
+                                let title = text_field(t, "name");
+                                let page = text_field(t, "url");
                                 Track::from_provider(
                                     ProviderId::LastFm,
                                     track_key(name, &title),

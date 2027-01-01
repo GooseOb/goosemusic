@@ -15,7 +15,7 @@ use musicbrainz_rs::{
 use crate::{
     application::limits::SEARCH_PAGE_SIZE,
     domain::{
-        catalog::{CardData, ProviderId, SearchScope, TrackAlbum},
+        catalog::{AlbumMeta, CardData, ProviderId, SearchScope, TrackAlbum},
         library::{LibraryKind, Track},
     },
     infrastructure::providers::{ArtistAlbumCard, ArtistHeader, ArtistPage, SearchTab},
@@ -24,7 +24,7 @@ use crate::{
 /// Map a `musicbrainz_rs` `Recording` (from a song search or artist browse)
 /// into a `Track`. The crate populates `artist_credit` and `releases` only
 /// when the matching includes are requested, so this reads them defensively.
-fn from_mb_recording(rec: &Recording) -> Track {
+fn track_from_recording(rec: &Recording) -> Track {
     let release = rec.releases.as_ref().and_then(|rs| rs.first());
     let album = release.map(|r| TrackAlbum {
         name: r.title.clone(),
@@ -32,14 +32,18 @@ fn from_mb_recording(rec: &Recording) -> Track {
     });
     let thumbnail =
         release.map_or_default(|r| format!("https://coverartarchive.org/release/{}/front", r.id));
-    from_mb_track(rec, album.as_ref(), &thumbnail)
+    track_from_recording_with_album(rec, album.as_ref(), &thumbnail)
 }
 
 /// Shared mapper from a `musicbrainz_rs` `Recording` to a `Track`. The album
 /// and thumbnail are passed in so the release-browse path can attach the
 /// enclosing release's title/MBID rather than relying on the recording's own
 /// (often empty) `releases` list.
-fn from_mb_track(rec: &Recording, album: Option<&TrackAlbum>, thumbnail: &str) -> Track {
+fn track_from_recording_with_album(
+    rec: &Recording,
+    album: Option<&TrackAlbum>,
+    thumbnail: &str,
+) -> Track {
     let credits = rec.artist_credit.as_deref().unwrap_or_default();
     let artists: Vec<String> = credits.iter().map(|a| a.name.clone()).collect();
     let artist_ids: Vec<String> = credits.iter().map(|a| a.artist.id.clone()).collect();
@@ -57,7 +61,7 @@ fn from_mb_track(rec: &Recording, album: Option<&TrackAlbum>, thumbnail: &str) -
     )
 }
 
-pub fn search(query: &str, scope: SearchScope, offset: usize) -> (Vec<Track>, SearchTab) {
+pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Track>, SearchTab)> {
     let limit = SEARCH_PAGE_SIZE as u8;
     let offset = offset as u16;
     match scope {
@@ -65,83 +69,80 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> (Vec<Track>, Se
             let cards = Artist::search(format!("artist:{}", query.trim()))
                 .limit(limit)
                 .offset(offset)
-                .execute()
-                .map_or_default(|r| {
-                    r.entities
-                        .into_iter()
-                        .map(|a| {
-                            CardData::new(
-                                LibraryKind::Artist,
-                                ProviderId::MusicBrainz,
-                                a.id.clone(),
-                                a.name,
-                                "",
-                                "",
-                                format!("https://musicbrainz.org/artist/{}", a.id),
-                            )
-                        })
-                        .collect()
-                });
-            (Vec::new(), SearchTab::Artists(cards))
+                .execute()?
+                .entities
+                .into_iter()
+                .map(|a| {
+                    CardData::new(
+                        LibraryKind::Artist,
+                        ProviderId::MusicBrainz,
+                        a.id.clone(),
+                        a.name,
+                        "",
+                        "",
+                        format!("https://musicbrainz.org/artist/{}", a.id),
+                    )
+                })
+                .collect();
+            Ok((Vec::new(), SearchTab::Artists(cards)))
         }
         SearchScope::Albums => {
             let cards = Release::search(format!("release:{}", query.trim()))
                 .limit(limit)
                 .offset(offset)
-                .execute()
-                .map_or_default(|r| {
-                    r.entities
-                        .into_iter()
-                        .map(|rel| {
-                            let subtitle = rel.artist_credit.map_or_default(|credit| {
-                                credit
-                                    .iter()
-                                    .map(|a| a.name.clone())
-                                    .collect::<Vec<_>>()
-                                    .join(", ")
-                            });
-                            CardData::new(
-                                LibraryKind::Album,
-                                ProviderId::MusicBrainz,
-                                rel.id.clone(),
-                                rel.title,
-                                subtitle,
-                                "",
-                                format!("https://musicbrainz.org/release/{}", rel.id),
-                            )
-                        })
-                        .collect()
-                });
-            (Vec::new(), SearchTab::Albums(cards))
+                .execute()?
+                .entities
+                .into_iter()
+                .map(|rel| {
+                    let subtitle = rel.artist_credit.map_or_default(|credit| {
+                        credit
+                            .iter()
+                            .map(|a| a.name.clone())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    });
+                    CardData::new(
+                        LibraryKind::Album,
+                        ProviderId::MusicBrainz,
+                        rel.id.clone(),
+                        rel.title,
+                        subtitle,
+                        "",
+                        format!("https://musicbrainz.org/release/{}", rel.id),
+                    )
+                })
+                .collect();
+            Ok((Vec::new(), SearchTab::Albums(cards)))
         }
         _ => {
             let tracks = Recording::search(format!("recording:{}", query.trim()))
                 .limit(limit)
                 .offset(offset)
-                .execute()
-                .map_or_default(|r| {
-                    r.entities
-                        .into_iter()
-                        .map(|t| from_mb_recording(&t))
-                        .collect()
-                });
-            (tracks, SearchTab::Songs)
+                .execute()?
+                .entities
+                .into_iter()
+                .map(|t| track_from_recording(&t))
+                .collect();
+            Ok((tracks, SearchTab::Songs))
         }
     }
 }
 
-pub fn browse(id: &str, kind: &str) -> Result<Vec<Track>> {
+pub fn browse(id: &str, kind: &str) -> Result<(Vec<Track>, Option<AlbumMeta>)> {
     match kind {
         "artist" => {
             let result = Recording::browse()
                 .by_artist(id)
                 .with_artist_credits()
                 .execute()?;
-            Ok(result
-                .entities
-                .into_iter()
-                .map(|r| from_mb_recording(&r))
-                .collect())
+            Ok((
+                result
+                    .entities
+                    .into_iter()
+                    .map(|r| track_from_recording(&r))
+                    .collect(),
+                None,
+            ))
         }
         "album" => {
             let release = Release::fetch()
@@ -163,10 +164,10 @@ pub fn browse(id: &str, kind: &str) -> Result<Vec<Track>> {
                     track
                         .recording
                         .as_ref()
-                        .map(|rec| from_mb_track(rec, Some(&album), &thumbnail))
+                        .map(|rec| track_from_recording_with_album(rec, Some(&album), &thumbnail))
                 })
                 .collect();
-            Ok(tracks)
+            Ok((tracks, None))
         }
         _ => anyhow::bail!("unsupported MusicBrainz browse kind: {kind}"),
     }
@@ -267,8 +268,8 @@ pub fn resolve_artist_id(name: &str) -> Result<Option<String>> {
         .map(|a| a.id))
 }
 
-pub fn search_more(query: &str, offset: usize) -> Vec<Track> {
-    search(query, SearchScope::Songs, offset).0
+pub fn search_more(query: &str, offset: usize) -> Result<Vec<Track>> {
+    Ok(search(query, SearchScope::Songs, offset)?.0)
 }
 
 /// Resolve a logical track to a `MusicBrainz` recording MBID. Returns
@@ -280,5 +281,5 @@ pub fn resolve_id(track: &Track) -> Result<Option<Track>> {
         .execute()
         .ok()
         .and_then(|r| r.entities.into_iter().next())
-        .map(|rec| from_mb_recording(&rec)))
+        .map(|rec| track_from_recording(&rec)))
 }

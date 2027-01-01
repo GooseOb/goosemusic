@@ -739,8 +739,8 @@ pub fn fetch_artist_page(
 
 /// Probe a candidate server configuration (used by the Settings form before
 /// saving).
-pub fn test_connection(server_url: &str, username: &str, password: &str) -> Result<String> {
-    let client = client_for(server_url, username, password)?;
+pub fn test_connection(provider: &CustomProvider) -> Result<String> {
+    let client = make_client(provider)?;
     let info = block_on(client.server_info())?;
     let name = match (info.server_type.as_deref(), info.server_version.as_deref()) {
         (Some(kind), Some(version)) => format!("{kind} {version}"),

@@ -23,9 +23,7 @@ use crate::{
     infrastructure::{
         data::{
             custom_providers,
-            custom_providers::{
-                CustomProvider, CustomProviderConnection, CustomProviderKind, HttpConnection,
-            },
+            custom_providers::{CustomProvider, CustomProviderKind},
             library::LibraryKind,
         },
         providers::{
@@ -1342,18 +1340,9 @@ pub fn fetch_artist_page(
 
 /// Probe a candidate server configuration (used by the Settings form before
 /// saving).
-pub fn test_connection(server_url: &str, username: &str, password: &str) -> Result<String> {
-    let config = CustomProvider {
-        id: 0,
-        name: String::new(),
-        connection: CustomProviderConnection::Jellyfin(HttpConnection {
-            server_url: server_url.to_string(),
-            username: username.to_string(),
-            password: password.to_string(),
-        }),
-    };
-    authenticate(&config)?;
-    let url = format!("{}/System/Info/Public", base_url(&config));
+pub fn test_connection(config: &CustomProvider) -> Result<String> {
+    authenticate(config)?;
+    let url = format!("{}/System/Info/Public", base_url(config));
     let mut response = net::agent()
         .get(&url)
         .call()

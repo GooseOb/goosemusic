@@ -76,7 +76,7 @@ fn limit(limit: usize) -> [(&'static str, String); 1] {
     [("limit", limit.to_string())]
 }
 
-fn text(value: &Value, key: &str) -> String {
+fn text_field(value: &Value, key: &str) -> String {
     value
         .get(key)
         .and_then(Value::as_str)
@@ -94,7 +94,7 @@ fn flag(value: &Value, key: &str) -> Option<bool> {
 
 /// Artwork URL at a size matching the largest display (120px cards, with
 /// margin for high-density screens).
-fn image(value: &Value, key: &str) -> String {
+fn image_url(value: &Value, key: &str) -> String {
     let Some(image) = value.get(key) else {
         return String::new();
     };
@@ -106,16 +106,16 @@ fn image(value: &Value, key: &str) -> String {
 }
 
 fn artist_name(user: &Value) -> String {
-    let name = text(user, "name");
+    let name = text_field(user, "name");
     if name.trim().is_empty() {
-        text(user, "handle")
+        text_field(user, "handle")
     } else {
         name
     }
 }
 
 fn handle_label(user: &Value) -> String {
-    let handle = text(user, "handle");
+    let handle = text_field(user, "handle");
     if handle.is_empty() {
         String::new()
     } else {
@@ -140,7 +140,7 @@ fn permalink_url(permalink: &str) -> String {
 }
 
 fn year(value: &Value) -> String {
-    text(value, "release_date")
+    text_field(value, "release_date")
         .get(..4)
         .unwrap_or_default()
         .to_string()
@@ -173,7 +173,7 @@ fn is_playable(track: &Value) -> bool {
 
 fn album_from_backlink(track: &Value) -> Option<TrackAlbum> {
     let album = track.get("album_backlink")?;
-    let name = text(album, "playlist_name");
+    let name = text_field(album, "playlist_name");
     let id = count(album, "playlist_id");
     (!name.is_empty() && id > 0).then(|| TrackAlbum {
         name,
@@ -185,13 +185,13 @@ fn track_from_json(track: &Value) -> Option<Track> {
     if !is_playable(track) {
         return None;
     }
-    let id = text(track, "id");
-    let title = text(track, "title");
+    let id = text_field(track, "id");
+    let title = text_field(track, "title");
     if id.is_empty() || title.is_empty() {
         return None;
     }
     let user = track.get("user").unwrap_or(&Value::Null);
-    let genre = text(track, "genre");
+    let genre = text_field(track, "genre");
     let mut track = Track::from_provider_artists_with_count(
         ProviderId::Audius,
         id.clone(),
@@ -199,9 +199,9 @@ fn track_from_json(track: &Value) -> Option<Track> {
         title,
         vec![artist_name(user)],
         count(track, "duration") as u32,
-        image(track, "artwork"),
+        image_url(track, "artwork"),
         album_from_backlink(track),
-        vec![text(user, "id")],
+        vec![text_field(user, "id")],
         count(track, "play_count"),
     );
     track.set_provider_genres(ProviderId::Audius, [genre]);
@@ -212,11 +212,11 @@ fn artist_card(user: &Value) -> CardData {
     CardData::new(
         LibraryKind::Artist,
         ProviderId::Audius,
-        text(user, "id"),
+        text_field(user, "id"),
         artist_name(user),
         handle_label(user),
-        image(user, "profile_picture"),
-        artist_page_url(&text(user, "handle")),
+        image_url(user, "profile_picture"),
+        artist_page_url(&text_field(user, "handle")),
     )
 }
 
@@ -224,34 +224,34 @@ fn playlist_card(playlist: &Value, kind: LibraryKind) -> CardData {
     CardData::new(
         kind,
         ProviderId::Audius,
-        text(playlist, "id"),
-        text(playlist, "playlist_name"),
+        text_field(playlist, "id"),
+        text_field(playlist, "playlist_name"),
         artist_name(playlist.get("user").unwrap_or(&Value::Null)),
-        image(playlist, "artwork"),
-        permalink_url(&text(playlist, "permalink")),
+        image_url(playlist, "artwork"),
+        permalink_url(&text_field(playlist, "permalink")),
     )
 }
 
-fn album_card(playlist: &Value) -> ArtistAlbumCard {
+fn artist_album_card(playlist: &Value) -> ArtistAlbumCard {
     ArtistAlbumCard::new(
         ProviderId::Audius,
-        text(playlist, "id"),
-        text(playlist, "playlist_name"),
+        text_field(playlist, "id"),
+        text_field(playlist, "playlist_name"),
         album_badge(playlist),
         year(playlist),
-        image(playlist, "artwork"),
-        permalink_url(&text(playlist, "permalink")),
+        image_url(playlist, "artwork"),
+        permalink_url(&text_field(playlist, "permalink")),
     )
 }
 
-fn related_card(user: &Value) -> RelatedArtistCard {
+fn related_artist_card(user: &Value) -> RelatedArtistCard {
     RelatedArtistCard::new(
         ProviderId::Audius,
-        text(user, "id"),
+        text_field(user, "id"),
         artist_name(user),
         crate::util::format_count(count(user, "follower_count")),
-        image(user, "profile_picture"),
-        artist_page_url(&text(user, "handle")),
+        image_url(user, "profile_picture"),
+        artist_page_url(&text_field(user, "handle")),
     )
 }
 
@@ -272,7 +272,7 @@ fn trending_tracks(limit: usize) -> Result<Vec<Track>> {
     .collect())
 }
 
-fn playlist_results(query: &str, offset: usize, album: bool) -> Result<Vec<CardData>> {
+fn search_playlists(query: &str, offset: usize, album: bool) -> Result<Vec<CardData>> {
     let (key, kind) = if album {
         ("albums", LibraryKind::Album)
     } else {
@@ -284,7 +284,7 @@ fn playlist_results(query: &str, offset: usize, album: bool) -> Result<Vec<CardD
         .collect())
 }
 
-fn artist_results(query: &str, offset: usize) -> Result<Vec<CardData>> {
+fn search_artists(query: &str, offset: usize) -> Result<Vec<CardData>> {
     Ok(card_section(query, offset, "users")?
         .iter()
         .map(artist_card)
@@ -316,7 +316,7 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Tra
             let cards = if blank {
                 Vec::new()
             } else {
-                artist_results(query, offset)?
+                search_artists(query, offset)?
             };
             Ok((Vec::new(), SearchTab::Artists(cards)))
         }
@@ -324,7 +324,7 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Tra
             let cards = if blank {
                 Vec::new()
             } else {
-                playlist_results(query, offset, true)?
+                search_playlists(query, offset, true)?
             };
             Ok((Vec::new(), SearchTab::Albums(cards)))
         }
@@ -332,7 +332,7 @@ pub fn search(query: &str, scope: SearchScope, offset: usize) -> Result<(Vec<Tra
             let cards = if blank {
                 Vec::new()
             } else {
-                playlist_results(query, offset, false)?
+                search_playlists(query, offset, false)?
             };
             Ok((Vec::new(), SearchTab::Playlists(cards)))
         }
@@ -373,30 +373,24 @@ fn album_meta(id: &str) -> Result<Option<AlbumMeta>> {
     Ok(Some(AlbumMeta {
         badge,
         date: year(&playlist),
-        thumbnail: image(&playlist, "artwork"),
+        thumbnail: image_url(&playlist, "artwork"),
     }))
 }
 
 fn artist_header(id: &str) -> Result<ArtistHeader> {
     let user = object(&format!("/users/{id}"), &[])?;
-    let mut stats = vec![
-        (
-            "Followers".to_string(),
-            crate::util::format_count(count(&user, "follower_count")),
-        ),
-        (
-            "Tracks".to_string(),
-            crate::util::format_count(count(&user, "track_count")),
-        ),
-    ];
-    let location = text(&user, "location");
+    let mut stats = vec![(
+        "Audius Followers".to_string(),
+        crate::util::format_count(count(&user, "follower_count")),
+    )];
+    let location = text_field(&user, "location");
     if !location.is_empty() {
         stats.push(("Location".to_string(), location));
     }
     Ok(ArtistHeader {
-        image: image(&user, "profile_picture"),
+        image: image_url(&user, "profile_picture"),
         stats,
-        description: text(&user, "bio"),
+        description: text_field(&user, "bio"),
     })
 }
 
@@ -416,7 +410,7 @@ fn artist_tracks(id: &str) -> Result<Vec<Track>> {
 fn artist_albums(id: &str) -> Result<Vec<ArtistAlbumCard>> {
     Ok(items(&format!("/users/{id}/albums"), &limit(BROWSE_LIMIT))?
         .iter()
-        .map(album_card)
+        .map(artist_album_card)
         .collect())
 }
 
@@ -432,7 +426,7 @@ fn artist_playlists(id: &str) -> Result<Vec<CardData>> {
 fn related_artists(id: &str) -> Result<Vec<RelatedArtistCard>> {
     Ok(items(&format!("/users/{id}/related"), &limit(10))?
         .iter()
-        .map(related_card)
+        .map(related_artist_card)
         .collect())
 }
 
@@ -461,7 +455,7 @@ pub fn fetch_artist_page(id: &str, kinds: &[ArtistDataKind]) -> Result<ArtistPag
 pub fn resolve_artist_id(name: &str) -> Result<Option<String>> {
     Ok(items("/users/search", &query_page(name, 0))?
         .first()
-        .map(|user| text(user, "id")))
+        .map(|user| text_field(user, "id")))
 }
 
 pub fn resolve_id(track: &Track) -> Result<Option<Track>> {
@@ -579,7 +573,7 @@ mod tests {
             "release_date": "2026-09-29T00:30:00Z",
             "permalink": "/artist/album/record",
         });
-        let card = album_card(&playlist);
+        let card = artist_album_card(&playlist);
         assert_eq!(card.badge, "Album");
         assert_eq!(card.date, "2026");
     }
