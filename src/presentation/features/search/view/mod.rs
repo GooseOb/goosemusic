@@ -140,7 +140,7 @@ pub(crate) fn view_search<'a>(
         LoadState::Ready(tab @ (SearchTab::Songs(_) | SearchTab::Videos(_))) => {
             view_search_track_tab(player, pane, search, tab.tracks())
         }
-        LoadState::Ready(tab) => view_search_card_tab(player, pane, search, tab),
+        LoadState::Ready(tab) => view_search_card_tab(player, pane, search, tab.cards()),
     }
 }
 

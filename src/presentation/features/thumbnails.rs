@@ -1,5 +1,5 @@
 use crate::{
-    infrastructure::{providers::home, support::load_state::LoadState},
+    infrastructure::providers::home,
     presentation::{
         model::{pane::PaneId, ViewKind},
         update::{spawn_thumbnail_download, MusicPlayer},
@@ -43,10 +43,8 @@ impl MusicPlayer {
                 index.ensure(r.provider, &r.id, &r.thumbnail);
             }
             ViewKind::Search(s) => {
-                if let LoadState::Ready(tab) = &s.tab {
-                    for card in tab.cards() {
-                        index.ensure(card.card.provider, &card.card.id, &card.card.thumbnail);
-                    }
+                for card in s.cards() {
+                    index.ensure(card.card.provider, &card.card.id, &card.card.thumbnail);
                 }
             }
             _ => {}

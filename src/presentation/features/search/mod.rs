@@ -4,7 +4,7 @@ pub(crate) mod view;
 
 use crate::{
     domain::{catalog::SearchScope, library::Track},
-    infrastructure::{data::library::Card, providers, support::load_state::LoadState},
+    infrastructure::{data::library::Card, providers, providers::SearchTab},
     presentation::{
         features::operation::CaptureSearchHistoryRows,
         model::{interaction::ListPos, pane::PaneId, view_data::RadioData, ViewKind},
@@ -206,9 +206,8 @@ impl MusicPlayer {
         let ViewKind::Search(search) = &self.view_data_in(pane).kind else {
             return;
         };
-        let count = match &search.tab {
-            LoadState::Ready(tab) => tab.count(),
-            _ => return,
+        let Some(count) = search.tab.as_ready().map(SearchTab::count) else {
+            return;
         };
         if search.exhausted || count == 0 || search.append_in_flight {
             return;

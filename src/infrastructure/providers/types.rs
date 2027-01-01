@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 pub use crate::domain::catalog::{
     AlbumMeta, CardData, PlaylistWrite, ProviderId, SearchScope, ServerPlaylist,
 };
-use crate::domain::library::Track;
+use crate::domain::library::{LibraryKind, Track};
 
 /// Progress events from the player-client race that precedes streaming or
 /// downloading. Emitted on the caller's channel and surfaced as toasts.
@@ -95,6 +95,17 @@ impl From<&SearchTab> for SearchScope {
 }
 
 impl SearchTab {
+    /// The card results this tab lists along with their library kind; `None`
+    /// for the track tabs (`Songs`/`Videos`).
+    pub fn cards_mut_with_kind(&mut self) -> Option<(&mut [CardData], LibraryKind)> {
+        match self {
+            SearchTab::Artists(items) => Some((items, LibraryKind::Artist)),
+            SearchTab::Albums(items) => Some((items, LibraryKind::Album)),
+            SearchTab::Playlists(items) => Some((items, LibraryKind::Playlist)),
+            _ => None,
+        }
+    }
+
     /// The card results this tab lists; empty for the track tabs
     /// (`Songs`/`Videos`).
     pub fn cards(&self) -> &[CardData] {

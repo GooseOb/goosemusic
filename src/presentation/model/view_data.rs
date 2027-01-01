@@ -62,41 +62,34 @@ impl From<ViewDataWire> for ViewData {
             thumbnails_seeded: false,
         };
         let content = wire.content;
-        match &mut view.kind {
-            ViewKind::Home(home) if !content.is_loading() => home.quick_picks = content,
-            ViewKind::SongRadio(radio) | ViewKind::ArtistRadio(radio) if !content.is_loading() => {
-                radio.tracks = content;
+        if let Some(state) = view.load_state_mut() {
+            if !content.is_loading() {
+                *state = content;
             }
-            ViewKind::Artist(entry) if !content.is_loading() => entry.popular = content,
-            ViewKind::Album(album) if !content.is_loading() => album.tracks = content,
-            ViewKind::PlaylistView(playlist) if !content.is_loading() => {
-                playlist.tracks = content;
-            }
-            ViewKind::Downloads(data) => {
-                if let LoadState::Ready(tracks) = content {
-                    data.tracks = tracks;
-                }
-            }
-            ViewKind::Search(search) => {
-                if let LoadState::Ready(tab) = &search.tab {
-                    search.scope = SearchScope::from(tab);
-                }
-                match (content, &mut search.tab) {
-                    (LoadState::Ready(tracks), LoadState::Ready(tab))
-                        if tab.tracks().is_empty() && !tracks.is_empty() =>
-                    {
-                        *tab = match search.scope {
-                            SearchScope::Videos => SearchTab::Videos(tracks),
-                            _ => SearchTab::Songs(tracks),
-                        };
+        } else {
+            match (&mut view.kind, content) {
+                (ViewKind::Downloads(data), LoadState::Ready(tracks)) => data.tracks = tracks,
+                (ViewKind::Search(search), content) => {
+                    if let LoadState::Ready(tab) = &search.tab {
+                        search.scope = SearchScope::from(tab);
                     }
-                    (LoadState::Failed(msg), tab) if tab.is_loading() => {
-                        *tab = LoadState::Failed(msg);
+                    match (content, &mut search.tab) {
+                        (LoadState::Ready(tracks), LoadState::Ready(tab))
+                            if tab.tracks().is_empty() && !tracks.is_empty() =>
+                        {
+                            *tab = match search.scope {
+                                SearchScope::Videos => SearchTab::Videos(tracks),
+                                _ => SearchTab::Songs(tracks),
+                            };
+                        }
+                        (LoadState::Failed(msg), tab) if tab.is_loading() => {
+                            *tab = LoadState::Failed(msg);
+                        }
+                        _ => {}
                     }
-                    _ => {}
                 }
+                _ => {}
             }
-            _ => {}
         }
         view
     }
@@ -113,6 +106,12 @@ pub struct SearchData {
     pub exhausted: bool,
     #[serde(skip)]
     pub append_in_flight: bool,
+}
+
+impl SearchData {
+    pub fn cards(&self) -> &[crate::domain::catalog::CardData] {
+        self.tab.as_ready().map_or(&[], SearchTab::cards)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -681,49 +680,33 @@ impl ViewData {
     }
 
     pub fn load_state_mut(&mut self) -> Option<&mut LoadState<Vec<Track>>> {
-        match &mut self.kind {
-            ViewKind::Home(home) => Some(&mut home.quick_picks),
-            ViewKind::SongRadio(radio) | ViewKind::ArtistRadio(radio) => Some(&mut radio.tracks),
-            ViewKind::Artist(entry) => Some(&mut entry.popular),
-            ViewKind::Album(album) => Some(&mut album.tracks),
-            ViewKind::PlaylistView(playlist) => Some(&mut playlist.tracks),
-            _ => None,
-        }
+        kind_load_state_mut(&mut self.kind)
     }
 
     /// The view's track list; empty while loading or after a failure.
     pub fn tracks(&self) -> &[Track] {
         match &self.kind {
-            ViewKind::Home(home) => ready_tracks(&home.quick_picks),
-            ViewKind::Search(search) => match &search.tab {
-                LoadState::Ready(tab) => tab.tracks(),
-                _ => &[],
-            },
-            ViewKind::SongRadio(radio) | ViewKind::ArtistRadio(radio) => {
-                ready_tracks(&radio.tracks)
-            }
-            ViewKind::Artist(entry) => ready_tracks(&entry.popular),
-            ViewKind::Album(album) => ready_tracks(&album.tracks),
-            ViewKind::PlaylistView(playlist) => ready_tracks(&playlist.tracks),
+            ViewKind::Search(search) => search.tab.as_ready().map_or(&[], SearchTab::tracks),
             ViewKind::Downloads(data) => &data.tracks,
-            _ => &[],
+            _ => self
+                .load_state()
+                .and_then(LoadState::as_ready)
+                .map_or(&[], Vec::as_slice),
         }
     }
 
     pub fn set_tracks(&mut self, tracks: Vec<Track>) {
         match &mut self.kind {
-            ViewKind::Home(home) => home.quick_picks = LoadState::Ready(tracks),
             ViewKind::Search(search) => {
                 search.tab = LoadState::Ready(SearchTab::Songs(tracks));
             }
-            ViewKind::SongRadio(radio) | ViewKind::ArtistRadio(radio) => {
-                radio.tracks = LoadState::Ready(tracks);
-            }
-            ViewKind::Artist(entry) => entry.popular = LoadState::Ready(tracks),
-            ViewKind::Album(album) => album.tracks = LoadState::Ready(tracks),
-            ViewKind::PlaylistView(playlist) => playlist.tracks = LoadState::Ready(tracks),
             ViewKind::Downloads(data) => data.tracks = tracks,
-            _ => return,
+            _ => {
+                let Some(state) = self.load_state_mut() else {
+                    return;
+                };
+                *state = LoadState::Ready(tracks);
+            }
         }
         self.thumbnails_seeded = false;
     }
@@ -735,37 +718,28 @@ impl ViewData {
                     search.tab = LoadState::Failed(msg);
                 }
             }
-            ViewKind::SongRadio(radio) | ViewKind::ArtistRadio(radio) => {
-                radio.tracks = LoadState::Failed(msg);
-            }
             ViewKind::Artist(entry) => {
                 if entry.popular.is_loading() {
                     entry.popular = LoadState::Failed(msg);
                 }
             }
-            ViewKind::Album(album) => album.tracks = LoadState::Failed(msg),
-            ViewKind::PlaylistView(playlist) => playlist.tracks = LoadState::Failed(msg),
-            _ => {}
+            _ => {
+                if let Some(state) = self.load_state_mut() {
+                    *state = LoadState::Failed(msg);
+                }
+            }
         }
     }
 
     pub fn tracks_mut(&mut self) -> Option<&mut Vec<Track>> {
-        match &mut self.kind {
-            ViewKind::Home(home) => home.quick_picks.as_ready_mut(),
-            ViewKind::Search(search) => match &mut search.tab {
-                LoadState::Ready(SearchTab::Songs(tracks) | SearchTab::Videos(tracks)) => {
-                    Some(tracks)
-                }
+        let kind = &mut self.kind;
+        match kind {
+            ViewKind::Search(search) => match search.tab.as_ready_mut()? {
+                SearchTab::Songs(tracks) | SearchTab::Videos(tracks) => Some(tracks),
                 _ => None,
             },
-            ViewKind::SongRadio(radio) | ViewKind::ArtistRadio(radio) => {
-                radio.tracks.as_ready_mut()
-            }
-            ViewKind::Artist(entry) => entry.popular.as_ready_mut(),
-            ViewKind::Album(album) => album.tracks.as_ready_mut(),
-            ViewKind::PlaylistView(playlist) => playlist.tracks.as_ready_mut(),
             ViewKind::Downloads(data) => Some(&mut data.tracks),
-            _ => None,
+            _ => kind_load_state_mut(kind).and_then(LoadState::as_ready_mut),
         }
     }
 
@@ -780,10 +754,14 @@ impl ViewData {
     }
 }
 
-fn ready_tracks(state: &LoadState<Vec<Track>>) -> &[Track] {
-    match state {
-        LoadState::Ready(tracks) => tracks.as_slice(),
-        _ => &[],
+fn kind_load_state_mut(kind: &mut ViewKind) -> Option<&mut LoadState<Vec<Track>>> {
+    match kind {
+        ViewKind::Home(home) => Some(&mut home.quick_picks),
+        ViewKind::SongRadio(radio) | ViewKind::ArtistRadio(radio) => Some(&mut radio.tracks),
+        ViewKind::Artist(entry) => Some(&mut entry.popular),
+        ViewKind::Album(album) => Some(&mut album.tracks),
+        ViewKind::PlaylistView(playlist) => Some(&mut playlist.tracks),
+        _ => None,
     }
 }
 

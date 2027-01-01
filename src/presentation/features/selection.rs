@@ -5,7 +5,6 @@
 
 use crate::{
     domain::{catalog::CardData, library::Track},
-    infrastructure::support::load_state::LoadState,
     presentation::{
         model::{
             dialog::Dialog,
@@ -207,10 +206,7 @@ impl MusicPlayer {
     /// view and for track tabs.
     pub fn search_cards_in(&self, pane: PaneId) -> &[CardData] {
         match &self.view_data_in(pane).kind {
-            ViewKind::Search(search) => match &search.tab {
-                LoadState::Ready(tab) => tab.cards(),
-                _ => &[],
-            },
+            ViewKind::Search(search) => search.cards(),
             _ => &[],
         }
     }

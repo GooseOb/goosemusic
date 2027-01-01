@@ -5,7 +5,7 @@ use iced::{
 
 use crate::{
     domain::{catalog::CardData, library::Track},
-    infrastructure::{data::library::Card, providers::SearchTab},
+    infrastructure::data::library::Card,
     presentation::{
         model::{
             interaction::{CardTarget, HoverTarget, ListPos, Pressed, PressedDrag},
@@ -72,10 +72,8 @@ pub(super) fn view_search_card_tab<'a>(
     player: &'a MusicPlayer,
     pane: PaneId,
     search: &SearchData,
-    tab: &'a SearchTab,
+    items: &'a [CardData],
 ) -> Element<'a, Message, AppTheme> {
-    let items: &[CardData] = tab.cards();
-
     if items.is_empty() {
         return empty_state(player.strings.no_results_found);
     }

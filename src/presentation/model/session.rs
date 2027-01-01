@@ -13,7 +13,6 @@ use crate::{
     infrastructure::{
         data::JsonFileStore,
         providers::{ArtistPage, SearchTab, SectionContent},
-        support::load_state::LoadState,
     },
 };
 
@@ -87,19 +86,12 @@ fn backfill_view(view: &mut ViewData) {
     match &mut view.kind {
         ViewKind::Search(data) => {
             let provider = data.provider;
-            if let LoadState::Ready(tab) = &mut data.tab {
-                match tab {
-                    SearchTab::Artists(cards) => {
-                        backfill_card_data(cards, LibraryKind::Artist, provider);
-                    }
-                    SearchTab::Albums(cards) => {
-                        backfill_card_data(cards, LibraryKind::Album, provider);
-                    }
-                    SearchTab::Playlists(cards) => {
-                        backfill_card_data(cards, LibraryKind::Playlist, provider);
-                    }
-                    SearchTab::Songs(_) | SearchTab::Videos(_) => {}
-                }
+            if let Some((cards, kind)) = data
+                .tab
+                .as_ready_mut()
+                .and_then(SearchTab::cards_mut_with_kind)
+            {
+                backfill_card_data(cards, kind, provider);
             }
         }
         ViewKind::Artist(entry) => {
@@ -254,7 +246,7 @@ impl JsonStore for SessionState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::presentation::model::RadioData;
+    use crate::{infrastructure::support::load_state::LoadState, presentation::model::RadioData};
 
     #[test]
     fn session_state_panes_serialize_as_a_sorted_array() {
