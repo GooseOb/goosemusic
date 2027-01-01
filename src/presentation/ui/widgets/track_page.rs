@@ -6,19 +6,20 @@ use iced::{
 
 use super::{
     button::{open_in_browser_button, text_button},
-    feedback::load_state_tracks,
     primary_selection::selectable_input,
     thumbnail::{thumbnail, thumbnail_mosaic},
     track_list::view_track_list,
 };
 use crate::{
-    infrastructure::support::load_state::LoadState,
+    infrastructure::{providers, support::load_state::LoadState},
     presentation::{
         icons,
-        model::{pane::PaneId, ListSearchTarget, Message, MusicPlayer},
-        theme,
-        theme::AppTheme,
-        ui::styles::{fg_secondary, icon_style_fg},
+        model::{pane::PaneId, ListSearchTarget, Message, MusicPlayer, ViewKind},
+        theme::{self, AppTheme},
+        ui::{
+            styles::{fg_secondary, icon_style_fg},
+            widgets::{failed_state, loading_state},
+        },
     },
 };
 
@@ -187,9 +188,25 @@ pub(crate) fn view_track_page<'a>(
         .view_data_in(pane)
         .load_state()
         .expect("view_track_page requires a track-list view");
-    let track_list = match load_state_tracks(content, player.strings, loading) {
-        Ok(tracks) => view_track_list(tracks, player, pane, 0),
-        Err(el) => el,
+
+    let kind = &player.view_data_in(pane).kind;
+    let retry = match kind {
+        ViewKind::Album(album) => Some(Message::Browse(pane, kind.clone(), album.provider)),
+        ViewKind::PlaylistView(playlist) => {
+            if providers::capabilities(playlist.provider).server_playlists {
+                Some(Message::RefreshServerPlaylistView(pane))
+            } else {
+                Some(Message::Browse(pane, kind.clone(), playlist.provider))
+            }
+        }
+        _ => None,
+    };
+    let track_list = match content {
+        LoadState::Ready(tracks) => view_track_list(tracks, player, pane, 0),
+        LoadState::Loading => loading_state(loading),
+        LoadState::Failed(e) => {
+            failed_state((player.strings.couldnt_load)(e), retry, player.strings)
+        }
     };
 
     Column::with_children([player.strings.direction.leading(header), track_list]).into()

@@ -1,25 +1,57 @@
 use iced::{
     alignment,
-    widget::{text, Column, Container, ProgressBar},
+    widget::{text, Button, Column, Container, ProgressBar},
     Element, Length,
 };
 
 use super::spinner::spinner;
-use crate::{
-    domain::library::Track,
-    infrastructure::support::load_state::LoadState,
-    presentation::{
-        i18n::Strings,
-        model::{dependency_dialog::DepStatus, Message},
-        theme,
-        theme::AppTheme,
-        ui::styles::{bg_secondary, fg_accent, fg_secondary},
-    },
+use crate::presentation::{
+    i18n::Strings,
+    model::{dependency_dialog::DepStatus, Message},
+    theme,
+    theme::AppTheme,
+    ui::styles::{bg_secondary, fg_accent, fg_danger, fg_secondary},
 };
 
 pub fn empty_state<'a>(msg: impl text::IntoFragment<'a>) -> Element<'a, Message, AppTheme> {
     Container::new(text(msg).style(fg_secondary()))
         .center(Length::Fill)
+        .into()
+}
+
+fn retry_button(msg: Message, text: &'static str) -> Button<'static, Message, AppTheme> {
+    Button::new(text)
+        .padding([theme::SPACING_2XS, theme::SPACING_SM])
+        .on_press(msg)
+}
+
+pub fn failed_state<'a>(
+    msg: impl text::IntoFragment<'a>,
+    retry: Option<Message>,
+    tr: &'a Strings,
+) -> Element<'a, Message, AppTheme> {
+    let children = std::iter::once(text(msg).style(fg_danger()).into())
+        .chain(retry.map(|msg| retry_button(msg, tr.retry).into()));
+    Container::new(
+        Column::with_children(children)
+            .align_x(alignment::Horizontal::Center)
+            .spacing(theme::SPACING_SM),
+    )
+    .center(Length::Fill)
+    .into()
+}
+
+pub fn failed_status<'a>(
+    msg: impl text::IntoFragment<'a>,
+    retry: Option<Message>,
+    tr: &'a Strings,
+) -> Element<'a, Message, AppTheme> {
+    let children = std::iter::once(text(msg).style(fg_danger()).into())
+        .chain(retry.map(|msg| retry_button(msg, tr.retry).into()));
+    tr.direction
+        .row(children)
+        .align_y(alignment::Vertical::Center)
+        .spacing(theme::SPACING_SM)
         .into()
 }
 
@@ -34,18 +66,6 @@ pub fn loading_state<'a>(msg: impl text::IntoFragment<'a>) -> Element<'a, Messag
     )
     .center(Length::Fill)
     .into()
-}
-
-pub fn load_state_tracks<'a>(
-    content: &'a LoadState<Vec<Track>>,
-    tr: &Strings,
-    loading_msg: &'a str,
-) -> Result<&'a [Track], Element<'a, Message, AppTheme>> {
-    match content {
-        LoadState::Ready(tracks) => Ok(tracks),
-        LoadState::Loading => Err(loading_state(loading_msg)),
-        LoadState::Failed(e) => Err(empty_state((tr.couldnt_load)(e))),
-    }
 }
 
 /// Download progress bar with a live percentage label, for dependency installs.
@@ -90,15 +110,13 @@ pub fn dep_status_text(
             text(tr.deps_installing).style(fg_secondary()).into()
         }),
         DepStatus::Installed => Some(text(tr.deps_installed).style(fg_accent()).into()),
-        DepStatus::InstallFailed(e) => Some(
-            text((tr.deps_failed_detail)(e))
-                .style(fg_secondary())
-                .into(),
-        ),
+        DepStatus::InstallFailed(e) => {
+            Some(text((tr.deps_failed_detail)(e)).style(fg_danger()).into())
+        }
         DepStatus::Deleting => Some(text(tr.deps_deleting).style(fg_secondary()).into()),
         DepStatus::DeleteFailed(e) => Some(
             text((tr.deps_delete_failed_detail)(e))
-                .style(fg_secondary())
+                .style(fg_danger())
                 .into(),
         ),
     }

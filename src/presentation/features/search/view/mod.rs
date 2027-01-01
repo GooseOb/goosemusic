@@ -32,7 +32,7 @@ use crate::{
                 icon_style_fg_secondary, scroll_padding,
             },
             widgets::{
-                empty_state, icon_button, loading_state, scope_tab_row_h_scroll, search_button,
+                failed_state, icon_button, loading_state, scope_tab_row_h_scroll, search_button,
                 selectable_input,
             },
         },
@@ -135,7 +135,11 @@ pub(crate) fn view_search<'a>(
     search: &'a SearchData,
 ) -> Element<'a, Message, AppTheme> {
     match &search.tab {
-        LoadState::Failed(e) => empty_state((player.strings.search_failed)(e)),
+        LoadState::Failed(e) => failed_state(
+            (player.strings.search_failed)(e),
+            Some(Message::SearchExecute(pane)),
+            player.strings,
+        ),
         LoadState::Loading => loading_state(player.strings.searching),
         LoadState::Ready(tab @ (SearchTab::Songs(_) | SearchTab::Videos(_))) => {
             view_search_track_tab(player, pane, search, tab.tracks())

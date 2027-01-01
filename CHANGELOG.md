@@ -10,6 +10,10 @@ auto-generated compare link below it.
 
 ## [Unreleased]
 
+### Added
+
+- Retry buttons in search, lyrics, manual track search, album and playlist pages, and the translation model list.
+
 ### Fixed
 
 - Missing artist thumbnail when saving to library after navigating via "go to artist" or a click on track's author.

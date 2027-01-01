@@ -21,8 +21,8 @@ use crate::{
         ui::{
             styles::{bg_secondary, icon_style_fg},
             widgets::{
-                corner_radius, dialog_button, empty_state, icon_button, loading_state, or_space,
-                view_list_search,
+                corner_radius, dialog_button, empty_state, failed_state, icon_button,
+                loading_state, or_space, view_list_search,
             },
         },
     },
@@ -67,7 +67,11 @@ pub(crate) fn view_lyrics<'a>(
                     hovered,
                 ),
                 LoadState::Loading => loading_state(tr.looking_up_lyrics),
-                LoadState::Failed(e) => empty_state((tr.couldnt_load_lyrics)(e)),
+                LoadState::Failed(e) => failed_state(
+                    (tr.couldnt_load_lyrics)(e),
+                    Some(Message::RefreshLyrics(pane)),
+                    tr,
+                ),
             }
         };
 

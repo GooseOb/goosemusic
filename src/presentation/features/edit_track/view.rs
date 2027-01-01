@@ -19,8 +19,8 @@ use crate::{
             styles::{button_style_primary, fg_accent, fg_secondary, scroll_padding},
             widgets::{
                 dialog_button, dialog_button_row, disabled_text_input_row, empty_state,
-                loading_state, scope_tab_row, search_button, selectable_input, text_button,
-                text_input_row, thumbnail, view_track_list,
+                failed_state, loading_state, scope_tab_row, search_button, selectable_input,
+                text_button, text_input_row, thumbnail, view_track_list,
             },
         },
     },
@@ -225,7 +225,9 @@ fn manual_search_results<'a>(
     let tr = player.strings;
     match &manual.results {
         LoadState::Loading => loading_state(tr.searching),
-        LoadState::Failed(e) => empty_state((tr.couldnt_load)(e)),
+        LoadState::Failed(e) => {
+            failed_state((tr.couldnt_load)(e), Some(Message::EditTrackManualRun), tr)
+        }
         LoadState::Ready(tracks) if tracks.is_empty() => empty_state(tr.no_results_found),
         LoadState::Ready(tracks) => view_track_list(tracks, player, MANUAL_SEARCH_PANE_ID, 0),
     }

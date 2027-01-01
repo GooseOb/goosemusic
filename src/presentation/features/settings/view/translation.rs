@@ -12,7 +12,8 @@ use crate::{
         ui::{
             styles::fg_secondary,
             widgets::{
-                scope_tab_row, secure_text_input_row, selectable_input, text_button, text_input_row,
+                failed_status, scope_tab_row, secure_text_input_row, selectable_input, text_button,
+                text_input_row,
             },
         },
     },
@@ -85,11 +86,11 @@ pub(super) fn translation_section(
     let status = match &player.translation_models {
         None => None,
         Some(LoadState::Loading) => Some(text(tr.loading).style(fg_secondary()).into()),
-        Some(LoadState::Failed(e)) => Some(
-            text((tr.translation_models_failed)(e))
-                .style(fg_secondary())
-                .into(),
-        ),
+        Some(LoadState::Failed(e)) => Some(failed_status(
+            (tr.translation_models_failed)(e),
+            Some(Message::RequestTranslationModels),
+            tr,
+        )),
         Some(LoadState::Ready(models)) => models
             .is_empty()
             .then(|| text(tr.translation_no_models).style(fg_secondary()).into()),

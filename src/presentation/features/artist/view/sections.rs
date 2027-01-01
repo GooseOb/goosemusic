@@ -1,6 +1,6 @@
 use iced::{
     alignment,
-    widget::{text, Button, Column, Container},
+    widget::{text, Container},
     Element, Length,
 };
 
@@ -18,7 +18,8 @@ use crate::{
             scroll::RailKey,
             styles::{fg_accent, fg_secondary},
             widgets::{
-                art_card, card_rail, empty_state, loading_state, scope_tab_row, view_track_list,
+                art_card, card_rail, empty_state, failed_state, loading_state, scope_tab_row,
+                view_track_list,
             },
         },
     },
@@ -119,30 +120,6 @@ fn cards<'a>(
     }
 }
 
-fn failed_state<'a>(
-    pane: PaneId,
-    provider: Option<ProviderId>,
-    kind: ArtistSectionKind,
-    e: &str,
-    tr: &'a crate::presentation::i18n::Strings,
-) -> Element<'a, Message, AppTheme> {
-    Container::new(
-        Column::with_children([
-            text((tr.couldnt_load)(e)).into(),
-            Button::new(tr.retry)
-                .padding([theme::SPACING_2XS, theme::SPACING_SM])
-                .on_press_maybe(
-                    provider.map(|p| Message::ArtistSectionProviderChanged(pane, kind, p)),
-                )
-                .into(),
-        ])
-        .align_x(alignment::Horizontal::Center)
-        .spacing(theme::SPACING_SM),
-    )
-    .center(Length::Fill)
-    .into()
-}
-
 pub(super) fn section_body<'a>(
     player: &'a MusicPlayer,
     pane: PaneId,
@@ -150,6 +127,9 @@ pub(super) fn section_body<'a>(
     kind: ArtistSectionKind,
 ) -> Element<'a, Message, AppTheme> {
     let view_data = player.view_data_in(pane);
+    let retry = section
+        .provider
+        .map(|p| Message::ArtistSectionProviderChanged(pane, kind, p));
 
     if kind == ArtistSectionKind::Popular {
         // Popular tracks live in the view's track list so all the usual
@@ -172,7 +152,7 @@ pub(super) fn section_body<'a>(
                 }
             }
             LoadState::Failed(e) => {
-                return failed_state(pane, section.provider, kind, e, player.strings);
+                return failed_state((player.strings.couldnt_load)(e), retry, player.strings);
             }
             LoadState::Loading => {
                 return loading_state(player.strings.loading);
@@ -184,7 +164,7 @@ pub(super) fn section_body<'a>(
     let content = match &section.state {
         LoadState::Ready(content) => content,
         LoadState::Failed(e) => {
-            return failed_state(pane, section.provider, kind, e, player.strings);
+            return failed_state((player.strings.couldnt_load)(e), retry, player.strings);
         }
         LoadState::Loading => {
             return loading_state(player.strings.loading);
