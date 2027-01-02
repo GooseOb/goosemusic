@@ -4,8 +4,8 @@
 use anyhow::Result;
 use serde::Deserialize;
 
-use super::{http::get_json_opt, Lyrics, LyricsProvider, LyricsRequest};
-use crate::util::urlencode;
+use super::{Lyrics, LyricsProvider, LyricsRequest};
+use crate::{infrastructure::support::net, util::urlencode};
 
 const LYRICS_OVH_BASE: &str = "https://api.lyrics.ovh/v1";
 
@@ -21,7 +21,7 @@ pub(super) fn fetch(req: &LyricsRequest) -> Result<Option<Lyrics>> {
         urlencode(&req.artist),
         urlencode(&req.title)
     );
-    let resp: OvhBody = match get_json_opt(&url, "Lyrics.ovh")? {
+    let resp: OvhBody = match net::get_json_opt(&url, "Lyrics.ovh")? {
         Some(body) => body,
         None => return Ok(None),
     };

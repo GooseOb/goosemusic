@@ -9,6 +9,7 @@ use std::fmt::Write as _;
 use anyhow::{Context, Result};
 use serde_json::Value;
 
+use super::json::{as_str, text_field};
 use crate::{
     application::limits::SEARCH_PAGE_SIZE,
     domain::{
@@ -32,15 +33,7 @@ fn get(path: &str, params: &[(&str, String)]) -> Result<Value> {
     for (key, value) in params {
         let _ = write!(url, "&{key}={}", crate::util::urlencode(value));
     }
-    let body = net::agent()
-        .get(&url)
-        .header("User-Agent", net::user_agent())
-        .call()
-        .with_context(|| format!("Audius {path} request failed"))?
-        .body_mut()
-        .read_to_string()
-        .with_context(|| format!("Audius {path} response unreadable"))?;
-    serde_json::from_str(&body).with_context(|| format!("Audius {path} response invalid"))
+    net::get_json(&url, &format!("Audius {path}"))
 }
 
 fn data(path: &str, params: &[(&str, String)]) -> Result<Value> {
@@ -58,10 +51,10 @@ fn object(path: &str, params: &[(&str, String)]) -> Result<Value> {
 }
 
 fn items(path: &str, params: &[(&str, String)]) -> Result<Vec<Value>> {
-    match data(path, params)? {
-        Value::Array(items) => Ok(items),
-        _ => Ok(Vec::new()),
-    }
+    Ok(match data(path, params)? {
+        Value::Array(items) => items,
+        _ => Vec::new(),
+    })
 }
 
 fn query_page(query: &str, offset: usize) -> [(&'static str, String); 3] {
@@ -74,14 +67,6 @@ fn query_page(query: &str, offset: usize) -> [(&'static str, String); 3] {
 
 fn limit(limit: usize) -> [(&'static str, String); 1] {
     [("limit", limit.to_string())]
-}
-
-fn text_field(value: &Value, key: &str) -> String {
-    value
-        .get(key)
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string()
 }
 
 fn count(value: &Value, key: &str) -> u64 {
@@ -163,12 +148,9 @@ fn is_playable(track: &Value) -> bool {
         return false;
     }
     flag(track, "is_streamable") == Some(true)
-        || track.get("stream").is_some_and(|stream| {
-            stream
-                .get("url")
-                .and_then(Value::as_str)
-                .is_some_and(|url| !url.is_empty())
-        })
+        || track
+            .get("stream")
+            .is_some_and(|stream| !as_str(stream.get("url")).is_empty())
 }
 
 fn album_from_backlink(track: &Value) -> Option<TrackAlbum> {

@@ -3,6 +3,7 @@
 pub(crate) mod audius;
 pub(crate) mod bandcamp;
 pub(crate) mod jellyfin;
+pub(super) mod json;
 pub(crate) mod lastfm;
 pub(crate) mod musicbrainz;
 pub(crate) mod s3;

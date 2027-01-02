@@ -8,6 +8,10 @@
 
 use std::{io::Read, sync::LazyLock, time::Duration};
 
+use anyhow::{Context, Result};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
 /// Connect timeout for every agent: a dead host fails fast instead of parking
 /// a background thread.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -87,6 +91,45 @@ pub fn get_body(url: &str, accept: &str) -> Result<Option<ureq::Body>, ureq::Err
         Err(ureq::Error::StatusCode(404)) => Ok(None),
         Err(error) => Err(error),
     }
+}
+
+/// GET `url` with the app `User-Agent` and parse the body as JSON. `what`
+/// labels the request in error messages (e.g. `"Last.fm artist.getinfo"`).
+pub fn get_json(url: &str, what: &str) -> Result<Value> {
+    let mut body = agent()
+        .get(url)
+        .header("User-Agent", user_agent())
+        .call()
+        .with_context(|| format!("{what} request failed"))?
+        .into_body();
+    let text = body
+        .read_to_string()
+        .with_context(|| format!("{what} response unreadable"))?;
+    serde_json::from_str(&text).with_context(|| format!("{what} response invalid"))
+}
+
+/// GET `url` and deserialize the JSON body, treating `404` as "no record".
+pub fn get_json_opt<T: DeserializeOwned>(url: &str, what: &str) -> Result<Option<T>> {
+    let Some(mut body) =
+        get_body(url, "application/json").with_context(|| format!("{what} request failed"))?
+    else {
+        return Ok(None);
+    };
+    body.read_json()
+        .map(Some)
+        .with_context(|| format!("{what} response was not valid JSON"))
+}
+
+/// GET `url` and read the body as text, treating `404` as "no record".
+pub fn get_text_opt(url: &str, what: &str) -> Result<Option<String>> {
+    let Some(mut body) =
+        get_body(url, "text/html").with_context(|| format!("{what} request failed"))?
+    else {
+        return Ok(None);
+    };
+    body.read_to_string()
+        .map(Some)
+        .with_context(|| format!("{what} response was not valid text"))
 }
 
 /// A `Read` adapter that reports download progress (bytes fetched / total)

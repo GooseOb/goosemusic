@@ -20,7 +20,9 @@ use rsoundcloud::{
     },
     CollectionParams, PlaylistsApi, ResourceId, SearchApi, SoundCloudClient, UsersApi,
 };
+use serde_json::Value;
 
+use super::json::{array_field, as_str, text_field};
 use crate::{
     domain::{
         catalog::{AlbumMeta, CardData, ProviderId, SearchScope},
@@ -156,23 +158,9 @@ fn trending_tracks(limit: usize) -> Result<Vec<Track>> {
     let url = format!(
         "https://api-v2.soundcloud.com/charts?kind=trending&genre=soundcloud:genres:all-music&client_id={client_id}&limit={limit}&offset=0"
     );
-    let body = net::agent()
-        .get(&url)
-        .header("User-Agent", net::user_agent())
-        .call()
-        .context("SoundCloud charts request failed")?
-        .body_mut()
-        .read_to_string()
-        .context("SoundCloud charts response unreadable")?;
-    let value: serde_json::Value =
-        serde_json::from_str(&body).context("SoundCloud charts response invalid")?;
+    let value = net::get_json(&url, "SoundCloud charts")?;
     let mut out = Vec::new();
-    for entry in value
-        .get("collection")
-        .and_then(|c| c.as_array())
-        .into_iter()
-        .flatten()
-    {
+    for entry in array_field(&value, "collection") {
         if let Some(track) = entry.get("track").and_then(track_from_chart) {
             out.push(track);
         }
@@ -183,43 +171,26 @@ fn trending_tracks(limit: usize) -> Result<Vec<Track>> {
     Ok(out)
 }
 
-fn track_from_chart(track: &serde_json::Value) -> Option<Track> {
+fn track_from_chart(track: &Value) -> Option<Track> {
     let id = track.get("id")?.as_u64()?;
-    let title = track
-        .get("title")
-        .and_then(|s| s.as_str())
-        .unwrap_or_default();
+    let title = text_field(track, "title");
     if title.is_empty() {
         return None;
     }
-    let artist = track
-        .get("user")
-        .and_then(|u| u.get("username"))
-        .and_then(|s| s.as_str())
-        .unwrap_or_default();
-    let permalink = track
-        .get("permalink_url")
-        .and_then(|s| s.as_str())
-        .unwrap_or_default();
-    let duration = track
-        .get("duration")
-        .and_then(serde_json::Value::as_u64)
-        .unwrap_or(0)
-        / 1000;
-    let thumbnail = track
-        .get("artwork_url")
-        .and_then(|s| s.as_str())
-        .map_or_default(|s| s.replace("-large", "-t300x300"));
+    let artist = as_str(track.get("user").and_then(|u| u.get("username")));
+    let permalink = text_field(track, "permalink_url");
+    let duration = track.get("duration").and_then(Value::as_u64).unwrap_or(0) / 1000;
+    let thumbnail = as_str(track.get("artwork_url")).replace("-large", "-t300x300");
     let plays = track
         .get("playback_count")
-        .and_then(serde_json::Value::as_u64)
+        .and_then(Value::as_u64)
         .unwrap_or(0);
-    let genre = track.get("genre").and_then(|g| g.as_str());
+    let genre = track.get("genre").and_then(Value::as_str);
     let mut track = Track::from_provider_with_count(
         ProviderId::SoundCloud,
         id.to_string(),
-        permalink.to_string(),
-        title.to_string(),
+        permalink,
+        title,
         artist.to_string(),
         duration as u32,
         thumbnail,
@@ -531,11 +502,10 @@ pub fn resolve_id(track: &Track) -> Result<Option<Track>> {
 pub fn download(track: &Track, download_dir: &std::path::Path) -> Result<String> {
     let url = track
         .provider_url(ProviderId::SoundCloud)
-        .unwrap_or_else(|| track.primary_url())
-        .to_string();
+        .unwrap_or_else(|| track.primary_url());
     let id = track
         .provider_id(ProviderId::SoundCloud)
         .unwrap_or("download");
     let output_path = crate::infrastructure::providers::download_file_path(download_dir, id)?;
-    ytdlp::download_audio(&url, output_path.to_string_lossy().as_ref(), &[])
+    ytdlp::download_audio(url, output_path.to_string_lossy().as_ref(), &[])
 }

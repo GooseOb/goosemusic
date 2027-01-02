@@ -4,8 +4,8 @@
 use anyhow::Result;
 use serde::Deserialize;
 
-use super::{http::get_json_opt, lrc::parse_lrc, LyricLine, Lyrics, LyricsProvider, LyricsRequest};
-use crate::util::urlencode;
+use super::{lrc::parse_lrc, LyricLine, Lyrics, LyricsProvider, LyricsRequest};
+use crate::{infrastructure::support::net, util::urlencode};
 
 const LRCLIB_BASE: &str = "https://lrclib.net/api";
 const LRCMUX_BASE: &str = "https://lrcmux.dev/api";
@@ -45,7 +45,7 @@ fn get_lrclib(req: &LyricsRequest, base: &str, provider: LyricsProvider) -> Resu
         url.push_str(&req.duration.to_string());
     }
 
-    let Some(resp) = get_json_opt(&url, "LRCLib-compatible")? else {
+    let Some(resp) = net::get_json_opt(&url, "LRCLib-compatible")? else {
         return Ok(None);
     };
 
@@ -64,7 +64,7 @@ fn search_lrclib(
         urlencode(&req.title)
     );
 
-    let Some(resp) = get_json_opt::<Vec<LrcLibRecord>>(&url, "LRCLib-compatible")? else {
+    let Some(resp) = net::get_json_opt::<Vec<LrcLibRecord>>(&url, "LRCLib-compatible")? else {
         return Ok(None);
     };
 

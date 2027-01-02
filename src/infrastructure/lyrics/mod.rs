@@ -1,7 +1,6 @@
 //! Lyrics fetching, backed by a handful of free, no-API-key providers.
 
 mod genius;
-mod http;
 mod lrc;
 mod lrclib;
 mod lyrics_ovh;

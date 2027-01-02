@@ -1,10 +1,19 @@
 use std::collections::HashSet;
 
 use super::{
+    super::json::{array_field, as_str, field_str},
     album_page_url, artist_page_url, artist_pairs, clean_home_subtitle, is_video_id,
     parse_abbreviated_count, parse_duration_text, playlist_page_url, track_from_parts, CardData,
     LibraryKind, MusicArtistRef, ProviderId, Track, TrackAlbum, Value,
 };
+
+fn run_text(run: &Value) -> &str {
+    as_str(run.get("text")).trim()
+}
+
+fn simple_text(value: &Value) -> &str {
+    as_str(value.get("simpleText")).trim()
+}
 
 pub(super) fn text_value(value: &Value) -> String {
     if let Some(text) = value.as_str() {
@@ -13,14 +22,10 @@ pub(super) fn text_value(value: &Value) -> String {
     if let Some(text) = value.get("simpleText").and_then(Value::as_str) {
         return text.to_string();
     }
-    value
-        .get("runs")
-        .and_then(Value::as_array)
-        .map_or_default(|runs| {
-            runs.iter()
-                .filter_map(|run| run.get("text").and_then(Value::as_str))
-                .collect()
-        })
+    array_field(value, "runs")
+        .iter()
+        .filter_map(|run| run.get("text").and_then(Value::as_str))
+        .collect()
 }
 
 pub(super) fn flex_text(row: &Value, index: usize) -> Option<&Value> {
@@ -36,7 +41,7 @@ pub(super) fn flex_text_value(row: &Value, index: usize) -> String {
 
 pub(super) fn views_from_runs(runs: &[Value]) -> u64 {
     for run in runs {
-        let text = run.get("text").and_then(Value::as_str).unwrap_or("").trim();
+        let text = run_text(run);
         if text.ends_with("plays") || text.ends_with("views") {
             return parse_abbreviated_count(text);
         }
@@ -45,21 +50,14 @@ pub(super) fn views_from_runs(runs: &[Value]) -> u64 {
 }
 
 pub(super) fn browse_page_type(browse: &Value) -> &str {
-    browse
-        .pointer("/browseEndpointContextSupportedConfigs/browseEndpointContextMusicConfig/pageType")
-        .and_then(Value::as_str)
-        .unwrap_or("")
+    as_str(browse.pointer(
+        "/browseEndpointContextSupportedConfigs/browseEndpointContextMusicConfig/pageType",
+    ))
 }
 
 pub(super) fn run_browse_info(run: &Value) -> Option<(&str, &str)> {
     let browse = run.pointer("/navigationEndpoint/browseEndpoint")?;
-    Some((
-        browse
-            .get("browseId")
-            .and_then(Value::as_str)
-            .unwrap_or_default(),
-        browse_page_type(browse),
-    ))
+    Some((field_str(browse, "browseId"), browse_page_type(browse)))
 }
 
 pub(super) fn is_artist_browse(id: &str, page: &str) -> bool {
@@ -99,7 +97,7 @@ pub(super) fn artists_from_runs(runs: &[Value]) -> Vec<MusicArtistRef> {
         let Some((browse_id, page_type)) = run_browse_info(run) else {
             continue;
         };
-        let name = run.get("text").and_then(Value::as_str).unwrap_or("").trim();
+        let name = run_text(run);
         if name.is_empty() || !is_artist_browse(browse_id, page_type) {
             continue;
         }
@@ -120,17 +118,11 @@ pub(super) fn raw_row_views(row: &Value) -> u64 {
         let Some(text) = flex_text(row, index) else {
             continue;
         };
-        if let Some(runs) = text.get("runs").and_then(Value::as_array) {
-            let views = views_from_runs(runs);
-            if views > 0 {
-                return views;
-            }
+        let views = views_from_runs(array_field(text, "runs"));
+        if views > 0 {
+            return views;
         }
-        let text = text
-            .get("simpleText")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim();
+        let text = simple_text(text);
         if text.ends_with("plays") || text.ends_with("views") {
             return parse_abbreviated_count(text);
         }
@@ -152,19 +144,13 @@ pub(super) fn raw_row_duration(row: &Value) -> u32 {
         flex_text(row, 1),
     ];
     for text in candidates.into_iter().flatten() {
-        if let Some(runs) = text.get("runs").and_then(Value::as_array) {
-            for run in runs {
-                let text = run.get("text").and_then(Value::as_str).unwrap_or("").trim();
-                if is_duration_text(text) {
-                    return parse_duration_text(text);
-                }
+        for run in array_field(text, "runs") {
+            let text = run_text(run);
+            if is_duration_text(text) {
+                return parse_duration_text(text);
             }
         }
-        let text = text
-            .get("simpleText")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim();
+        let text = simple_text(text);
         if is_duration_text(text) {
             return parse_duration_text(text);
         }
@@ -178,10 +164,7 @@ pub(super) fn raw_row_artists(row: &Value) -> Vec<MusicArtistRef> {
         let Some(text) = flex_text(row, index) else {
             continue;
         };
-        let Some(runs) = text.get("runs").and_then(Value::as_array) else {
-            continue;
-        };
-        for artist in artists_from_runs(runs) {
+        for artist in artists_from_runs(array_field(text, "runs")) {
             if !artists.iter().any(|existing: &MusicArtistRef| {
                 existing.name == artist.name && existing.browse_id == artist.browse_id
             }) {
@@ -197,14 +180,11 @@ pub(super) fn raw_row_album(row: &Value) -> Option<TrackAlbum> {
         let Some(text) = flex_text(row, index) else {
             continue;
         };
-        let Some(runs) = text.get("runs").and_then(Value::as_array) else {
-            continue;
-        };
-        for run in runs {
+        for run in array_field(text, "runs") {
             let Some((browse_id, page_type)) = run_browse_info(run) else {
                 continue;
             };
-            let name = run.get("text").and_then(Value::as_str).unwrap_or("").trim();
+            let name = run_text(run);
             if !name.is_empty() && is_album_browse(browse_id, page_type) {
                 return Some(TrackAlbum {
                     name: name.to_string(),

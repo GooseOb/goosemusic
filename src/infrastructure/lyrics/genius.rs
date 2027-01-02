@@ -13,10 +13,9 @@ use anyhow::Result;
 use serde::Deserialize;
 
 use super::{
-    http::{get_json_opt, get_text_opt},
     matcher, plain_of, LyricLine, Lyrics, LyricsProvider, LyricsRequest, TranslatedLyrics,
 };
-use crate::util::urlencode;
+use crate::{infrastructure::support::net, util::urlencode};
 
 const GENIUS_BASE: &str = "https://genius.com/api";
 
@@ -30,7 +29,7 @@ pub(super) fn fetch(req: &LyricsRequest) -> Result<Option<Lyrics>> {
         "{GENIUS_BASE}/search/multi?per_page=5&q={}",
         urlencode(query)
     );
-    let Some(search) = get_json_opt::<GeniusSearchResponse>(&url, "Genius")? else {
+    let Some(search) = net::get_json_opt::<GeniusSearchResponse>(&url, "Genius")? else {
         return Ok(None);
     };
     let songs = search
@@ -47,7 +46,7 @@ pub(super) fn fetch(req: &LyricsRequest) -> Result<Option<Lyrics>> {
         return Ok(None);
     };
 
-    let Some(html) = get_text_opt(&hit.url, "Genius")? else {
+    let Some(html) = net::get_text_opt(&hit.url, "Genius")? else {
         return Ok(None);
     };
     let mut lines = scrape_lyrics(&html);
@@ -89,7 +88,7 @@ pub(super) fn fetch(req: &LyricsRequest) -> Result<Option<Lyrics>> {
 
 /// Scrape a translation page (a separate Genius song) into a loaded entry.
 pub(super) fn fetch_translation(language: &str, url: &str) -> Result<Option<TranslatedLyrics>> {
-    let Some(html) = get_text_opt(url, "Genius")? else {
+    let Some(html) = net::get_text_opt(url, "Genius")? else {
         return Ok(None);
     };
     let lines = scrape_lyrics(&html);
@@ -284,7 +283,7 @@ fn fetch_annotations(song_id: u64) -> Result<HashMap<String, Vec<String>>> {
         let url = format!(
             "{GENIUS_BASE}/referents?song_id={song_id}&text_format=plain&per_page=50&page={page}"
         );
-        let resp: GeniusReferentsResponse = match get_json_opt(&url, "Genius")? {
+        let resp: GeniusReferentsResponse = match net::get_json_opt(&url, "Genius")? {
             Some(body) => body,
             None => break,
         };
@@ -317,7 +316,7 @@ struct GeniusSongDetails {
 
 fn fetch_song_details(api_path: &str) -> Result<Option<GeniusSongDetails>> {
     let url = format!("{GENIUS_BASE}{api_path}?text_format=plain");
-    let resp: GeniusSongResponse = match get_json_opt(&url, "Genius")? {
+    let resp: GeniusSongResponse = match net::get_json_opt(&url, "Genius")? {
         Some(body) => body,
         None => return Ok(None),
     };

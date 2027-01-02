@@ -1,5 +1,7 @@
 use anyhow::{Context, Result};
+use serde_json::Value;
 
+use super::json::array_field;
 use crate::{
     application::limits::SEARCH_PAGE_SIZE,
     domain::{
@@ -239,46 +241,32 @@ pub fn home_sections() -> Result<Vec<crate::domain::catalog::HomeSection>> {
 }
 
 fn discover_new(limit: usize) -> Result<Vec<CardData>> {
-    let body = net::agent()
-        .get("https://bandcamp.com/api/discover/3/get_web?g=all&s=new&p=0&gn=0&f=all")
-        .header("User-Agent", net::user_agent())
-        .call()
-        .context("Bandcamp discover request failed")?
-        .body_mut()
-        .read_to_string()
-        .context("Bandcamp discover response unreadable")?;
-    let value: serde_json::Value =
-        serde_json::from_str(&body).context("Bandcamp discover response invalid")?;
+    let value = net::get_json(
+        "https://bandcamp.com/api/discover/3/get_web?g=all&s=new&p=0&gn=0&f=all",
+        "Bandcamp discover",
+    )?;
     let mut cards = Vec::new();
-    for item in value
-        .get("items")
-        .and_then(|items| items.as_array())
-        .into_iter()
-        .flatten()
-    {
-        let item_type = item
-            .get("type")
-            .and_then(|t| t.as_str())
-            .unwrap_or_default();
+    for item in array_field(&value, "items") {
+        let item_type = item.get("type").and_then(Value::as_str).unwrap_or_default();
         if item_type != "a" {
             continue;
         }
         let (Some(band_id), Some(album_id)) = (
-            item.get("band_id").and_then(serde_json::Value::as_u64),
-            item.get("id").and_then(serde_json::Value::as_u64),
+            item.get("band_id").and_then(Value::as_u64),
+            item.get("id").and_then(Value::as_u64),
         ) else {
             continue;
         };
         // Discover lists entries as "album — artist": `primary_text` is the
         // release title, `secondary_text` the band (the order the site's own
         // tiles use, verified against an album page's `og:title`).
-        let Some(title) = text_field(item, "primary_text") else {
+        let Some(title) = trimmed_field(item, "primary_text") else {
             continue;
         };
-        let artist = text_field(item, "secondary_text");
+        let artist = trimmed_field(item, "secondary_text");
         let thumbnail = item
             .get("art_id")
-            .and_then(serde_json::Value::as_u64)
+            .and_then(Value::as_u64)
             .map_or_default(|art| format!("https://f4.bcbits.com/img/a{art:010}_4.jpg"));
         cards.push(CardData::new(
             LibraryKind::Album,
@@ -298,27 +286,29 @@ fn discover_new(limit: usize) -> Result<Vec<CardData>> {
 
 /// The release's public page, rebuilt from the discover entry's `url_hints`
 /// (a custom domain wins over the band's `*.bandcamp.com` subdomain).
-fn album_page_url(item: &serde_json::Value) -> Option<String> {
+fn album_page_url(item: &Value) -> Option<String> {
     let hints = item.get("url_hints")?;
-    let slug = hints.get("slug").and_then(|v| v.as_str())?;
+    let slug = hints.get("slug").and_then(Value::as_str)?;
     let host = hints
         .get("custom_domain")
-        .and_then(|v| v.as_str())
+        .and_then(Value::as_str)
         .filter(|domain| !domain.is_empty())
         .map(str::to_string)
         .or_else(|| {
             hints
                 .get("subdomain")
-                .and_then(|v| v.as_str())
+                .and_then(Value::as_str)
                 .map(|sub| format!("{sub}.bandcamp.com"))
         })?;
     Some(format!("https://{host}/album/{slug}"))
 }
 
-fn text_field(value: &serde_json::Value, key: &str) -> Option<String> {
+/// Trims whitespace and treats an empty value as absent, unlike the shared
+/// JSON field readers which default to `""`.
+fn trimmed_field(value: &Value, key: &str) -> Option<String> {
     value
         .get(key)
-        .and_then(|v| v.as_str())
+        .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
@@ -450,15 +440,14 @@ pub fn resolve_id(track: &Track) -> Result<Option<Track>> {
 pub fn download(track: &Track, download_dir: &std::path::Path) -> Result<String> {
     let url = track
         .provider_url(ProviderId::Bandcamp)
-        .unwrap_or_else(|| track.primary_url())
-        .to_string();
+        .unwrap_or_else(|| track.primary_url());
     let id = track
         .provider_id(ProviderId::Bandcamp)
         .unwrap_or("download");
     let output_path = crate::infrastructure::providers::download_file_path(download_dir, id)?;
     crate::infrastructure::providers::download_to_file(
         net::stream_agent()
-            .get(&url)
+            .get(url)
             .header("User-Agent", "curl/8.5.0"),
         &output_path,
         "Bandcamp",

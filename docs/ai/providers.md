@@ -10,9 +10,12 @@ debugging a search/browse/radio/artist-page result. How results travel back is i
 `ProviderCaps`, `SearchScope`) next to `SearchTab` and `CardData`; `infrastructure/providers/dispatch.rs` holds the free functions
 (`search`, `search_more`, `browse`, `radio_song`, `radio_artist`, `download`,
 `stream_url`, thumbnail); `infrastructure/providers/mod.rs` re-exports them all, and each
-backend lives under `infrastructure/providers/backends/`. Capabilities are per provider, not
-per call site: a provider that can't stream, search, page cards or open artist
-pages simply reports so, and the UI hides the affordance. `S3` is playlist-only.
+backend lives under `infrastructure/providers/backends/`. Backends that parse raw
+`serde_json::Value` responses share `net::get_json` and the field readers in
+`infrastructure/providers/backends/json.rs`; typed-SDK backends keep their own
+conversions. Capabilities are per provider, not per call site: a provider that
+can't stream, search, page cards or open artist pages simply reports so, and the
+UI hides the affordance. `S3` is playlist-only.
 
 Search is scoped by `SearchScope`, and every search returns a single `SearchTab`
 holding that scope's page: `Songs`/`Videos` carry `Vec<Track>`, while
