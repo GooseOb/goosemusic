@@ -5,8 +5,7 @@ pub(crate) use browse::{view_browse, view_radio};
 use iced::{
     alignment,
     widget::{
-        button, container, opaque, scrollable, text, text_input, Button, Column, Container,
-        MouseArea,
+        container, opaque, scrollable, text, text_input, Button, Column, Container, MouseArea,
     },
     Element, Length, Rectangle,
 };
@@ -28,8 +27,8 @@ use crate::{
             ids::{search_history_list_id, search_input_id},
             overlay::pos_absolute,
             styles::{
-                bg_search_hist, bg_secondary, button_style_hist, fg_secondary, icon_color,
-                icon_style_fg_secondary, scroll_padding,
+                bg_search_hist, bg_secondary, button_style_fg_or_muted, button_style_hist,
+                fg_secondary, icon_style_fg_secondary, icon_style_nav, scroll_padding,
             },
             widgets::{
                 failed_state, icon_button, loading_state, scope_tab_row_h_scroll, search_button,
@@ -155,7 +154,6 @@ pub(crate) fn view_search_history(
     input_rect: Rectangle,
 ) -> Element<'_, Message, AppTheme> {
     let dir = player.strings.direction;
-    let p = &player.app_theme.palette;
     let pane_state = player.pane(pane);
 
     let content: Element<'_, Message, AppTheme> = if pane_state.last_filtered_history.is_empty() {
@@ -174,7 +172,6 @@ pub(crate) fn view_search_history(
             .enumerate()
             .map(|(i, q)| {
                 let is_hovered = player.drag.hovered_search_history() == Some(i);
-                let text_color = if is_hovered { p.fg } else { p.fg_muted };
                 let row = Container::new(
                     dir.row(
                         [
@@ -183,7 +180,7 @@ pub(crate) fn view_search_history(
                                     dir.row(
                                         [
                                             icons::icon(icons::SEARCH_ICON, theme::ICON_SIZE_SM)
-                                                .style(icon_color(text_color))
+                                                .style(icon_style_nav(is_hovered))
                                                 .into(),
                                             text(q).size(theme::TEXT_SIZE_SM).into(),
                                         ]
@@ -196,11 +193,7 @@ pub(crate) fn view_search_history(
                             )
                             .width(Length::Fill)
                             .padding(0)
-                            .style(move |_, _| button::Style {
-                                background: None,
-                                text_color,
-                                ..Default::default()
-                            })
+                            .style(button_style_fg_or_muted(is_hovered))
                             .on_press(Message::SearchHistorySelected(ListPos::new(i, pane)))
                             .into(),
                             icon_button(

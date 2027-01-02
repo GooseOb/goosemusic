@@ -21,7 +21,9 @@ use crate::{
         },
         theme,
         theme::AppTheme,
-        ui::styles::{button_style_album, fg_secondary, icon_style_accent},
+        ui::styles::{
+            button_style_album, fg_secondary, icon_style_accent, track_row_style, TrackRowEmphasis,
+        },
     },
 };
 
@@ -63,7 +65,6 @@ pub(super) fn view_track_row_inner<'a>(
     show_album: bool,
     show_plays: bool,
 ) -> Element<'a, Message, AppTheme> {
-    let p = &player.app_theme.palette;
     let is_selected = player.is_selected_in(pos.pane, pos.index);
     let is_hovered = player.drag.hovered_track() == Some(pos);
     let is_dragging = player.is_dragging_track(pos);
@@ -75,24 +76,6 @@ pub(super) fn view_track_row_inner<'a>(
     let is_match = player.is_list_search_match(pos, ListSearchTarget::Tracks);
     let trashed = player.is_trashed(track);
     let is_interacting = is_hovered || is_dragging;
-
-    let row_bg = {
-        let current = if is_selected {
-            Some((1.0, 1.0))
-        } else if is_current {
-            Some((0.6, 0.8))
-        } else {
-            None
-        };
-        if let Some((idle, hot)) = current {
-            p.bg_current
-                .scale_alpha(if is_interacting { hot } else { idle })
-        } else if is_interacting {
-            p.bg_hover
-        } else {
-            p.bg
-        }
-    };
 
     let leading = leading_control(pos, player, trashed, is_hovered, is_current);
 
@@ -109,14 +92,18 @@ pub(super) fn view_track_row_inner<'a>(
         Message::TrackRightClicked,
     );
 
-    let border =
-        (is_match || is_dragging).then_some(if is_interacting { p.accent } else { p.fg_muted });
+    let emphasis = if is_selected {
+        TrackRowEmphasis::Selected
+    } else if is_current {
+        TrackRowEmphasis::Current
+    } else {
+        TrackRowEmphasis::None
+    };
 
     track_row(
         track_area,
-        row_bg,
+        track_row_style(emphasis, is_interacting, is_match || is_dragging),
         Some(row_id(pos.pane, pos.index)),
-        border,
     )
     .into()
 }

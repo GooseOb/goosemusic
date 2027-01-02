@@ -41,8 +41,7 @@ fn thin_scrollbar() -> scrollable::Direction {
 fn shared_row<'a>(
     dir: crate::presentation::i18n::Direction,
     children: impl DoubleEndedIterator<Item = Element<'a, Message, AppTheme>>,
-    background: Option<iced::Background>,
-    is_dragging_this: bool,
+    style: impl Fn(&AppTheme) -> iced::widget::container::Style + 'static,
 ) -> Container<'a, Message, AppTheme> {
     Container::new(
         dir.row(children)
@@ -51,23 +50,11 @@ fn shared_row<'a>(
             .align_y(alignment::Vertical::Center),
     )
     .padding([theme::SPACING_SM, theme::SPACING_MD])
-    .style(move |theme: &AppTheme| iced::widget::container::Style {
-        background,
-        border: if is_dragging_this {
-            iced::border::rounded(theme::RADIUS_MD)
-                .width(2.0)
-                .color(theme.palette.accent)
-        } else {
-            iced::border::rounded(theme::RADIUS_MD)
-        },
-        ..Default::default()
-    })
+    .style(style)
 }
 
 #[allow(clippy::too_many_lines)]
 pub(crate) fn view_sidebar(player: &MusicPlayer) -> Element<'_, Message, AppTheme> {
-    let p = &player.app_theme.palette;
-
     let focused = player.session.focused;
     let focused_pane = player.focused_pane();
     let can_back = player.can_navigate_back(focused);
@@ -79,13 +66,8 @@ pub(crate) fn view_sidebar(player: &MusicPlayer) -> Element<'_, Message, AppThem
     let nav_buttons = dir
         .row(
             [
-                nav_icon_button(can_back, back_icon, p, Message::NavigateBack(focused)),
-                nav_icon_button(
-                    can_forward,
-                    forward_icon,
-                    p,
-                    Message::NavigateForward(focused),
-                ),
+                nav_icon_button(can_back, back_icon, Message::NavigateBack(focused)),
+                nav_icon_button(can_forward, forward_icon, Message::NavigateForward(focused)),
             ]
             .into_iter(),
         )

@@ -19,6 +19,7 @@ use crate::{
         ui::{
             styles::{
                 fg_secondary, fg_tab, icon_style_fg_muted, icon_style_fg_secondary, icon_style_tab,
+                sidebar_row_style, RowTone,
             },
             widgets::{icon_button, TruncatedText},
         },
@@ -33,7 +34,6 @@ pub(super) fn playlist_row<'a>(
     is_active: bool,
 ) -> Element<'a, Message, AppTheme> {
     let dir = player.strings.direction;
-    let p = &player.app_theme.palette;
     let is_dragged_over = matches!(
         player.drag.drop_target,
         Some(DropTarget::PlaylistAdd(j)) if j == index
@@ -44,12 +44,12 @@ pub(super) fn playlist_row<'a>(
     );
     let is_hovered = player.drag.hovered_playlist() == Some(index);
     let interacting = is_active || is_dragged_over || is_hovered;
-    let background = if is_dragged_over {
-        Some(p.bg_current.into())
+    let tone = if is_dragged_over {
+        Some(RowTone::DropTarget)
     } else if is_active {
-        Some(p.bg_current.scale_alpha(0.7).into())
+        Some(RowTone::Active)
     } else if is_hovered {
-        Some(p.bg_hover.scale_alpha(0.7).into())
+        Some(RowTone::Hover)
     } else {
         None
     };
@@ -77,8 +77,7 @@ pub(super) fn playlist_row<'a>(
             text(track_count).style(fg_secondary()).into(),
         ]
         .into_iter(),
-        background,
-        is_dragging_this,
+        sidebar_row_style(tone, is_dragging_this),
     ))
     .interaction(player.drag.clickable_cursor_interaction())
     .on_press(Message::DragPress(Pressed::Playlist(index)))
@@ -93,7 +92,6 @@ pub(super) fn server_playlist_row<'a>(
     entry: &'a ServerPlaylistEntry,
 ) -> Element<'a, Message, AppTheme> {
     let dir = player.strings.direction;
-    let p = &player.app_theme.palette;
     let target = entry.target();
     let is_active = matches!(
         &player.view_data().kind,
@@ -109,12 +107,12 @@ pub(super) fn server_playlist_row<'a>(
     );
     let is_hovered = player.drag.hovered_server_playlist() == Some(&target);
     let interacting = is_active || is_dragged_over || is_hovered;
-    let background = if is_dragged_over || is_dragging_this {
-        Some(p.bg_current.into())
+    let tone = if is_dragged_over || is_dragging_this {
+        Some(RowTone::DropTarget)
     } else if is_active {
-        Some(p.bg_current.scale_alpha(0.7).into())
+        Some(RowTone::Active)
     } else if is_hovered {
-        Some(p.bg_hover.scale_alpha(0.7).into())
+        Some(RowTone::Hover)
     } else {
         None
     };
@@ -148,8 +146,7 @@ pub(super) fn server_playlist_row<'a>(
             trailing,
         ]
         .into_iter(),
-        background,
-        is_dragging_this,
+        sidebar_row_style(tone, is_dragging_this),
     ))
     .interaction(player.drag.clickable_cursor_interaction())
     .on_press(Message::DragPress(Pressed::ServerPlaylist(target.clone())))

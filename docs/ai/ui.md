@@ -25,6 +25,13 @@ page or anything that measures geometry. State ownership is in
 - **Overlays**: exclusive `Dialog`, drop indicator, per-pane search-history
   dropdown, floating date picker and toast, stacked with `iced::widget::Stack`.
 
+## Styling
+
+`AppTheme` carries `Palette`, passed by iced to style closures and canvas `draw`.
+Views pass semantic state (selected, active, hovered, dragging, drop target) to
+the constructors in `presentation/ui/styles.rs`; they never read
+`player.app_theme` or build `Color` values. `scripts/check-layers.sh` enforces it.
+
 ## `ViewKind` and page headers
 
 `ViewKind` (`presentation/model/view_data.rs`) is the per-view state:

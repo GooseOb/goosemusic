@@ -50,20 +50,16 @@ fn track_from_album_track(album: &bandcamp::Album, t: &bandcamp::AlbumTrack) -> 
         t.band_name.clone()
     };
     let album_title = t.album_title.clone().unwrap_or_else(|| album.title.clone());
-    let album_meta = if album_title.is_empty() {
-        None
-    } else {
-        Some(TrackAlbum {
-            name: album_title,
-            id: t.album_id.map_or_default(|id| id.to_string()),
-        })
-    };
+    let album_meta = (!album_title.is_empty()).then(|| TrackAlbum {
+        name: album_title,
+        id: t.album_id.map_or_default(|id| id.to_string()),
+    });
     let mut track = Track::from_provider(
         ProviderId::Bandcamp,
         t.id.to_string(),
         url,
         t.title.clone(),
-        artist.clone(),
+        artist,
         t.duration.unwrap_or(0.0) as u32,
         t.image
             .get_with_resolution(bandcamp::ImageResolution::Px300)

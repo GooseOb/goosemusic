@@ -84,6 +84,24 @@ check_dir src/presentation presentation \
 check_dir src/util util \
 	"crate::(domain|application|infrastructure|presentation|app)([^A-Za-z0-9_]|$)|${word}(domain|application|infrastructure|presentation)::|${impure}"
 
+# View code resolves palette colors through the `&AppTheme` that iced hands to
+# style closures, never by reading `app_theme` out of `MusicPlayer`.
+view_palette=0
+while IFS= read -r file; do
+	while IFS= read -r hit; do
+		[ -z "$hit" ] && continue
+		if [ "$view_palette" -eq 0 ]; then
+			echo "  FAIL view reads the palette from player:"
+			view_palette=1
+		fi
+		echo "       $file:$hit"
+		fail=1
+	done < <(code_lines "$file" 'player\.app_theme')
+done < <(find src/presentation -name '*.rs' -print | sort)
+if [ "$view_palette" -eq 0 ]; then
+	echo "  ok   view palette from theme"
+fi
+
 if [ "$fail" -ne 0 ]; then
 	echo
 	echo "Layer check failed. Move the rule into the domain or call a port instead."

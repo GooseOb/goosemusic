@@ -18,7 +18,7 @@ use crate::{
         ui::{
             card_scrollable,
             scroll::ScrollTarget,
-            styles::fg_secondary,
+            styles::{card_row_style, fg_secondary},
             widgets::{
                 empty_state, inner_row_layout, leading_number, thumbnail, toggle_bookmark_button,
                 track_row, view_track_list, RightClickArea, TruncatedText,
@@ -102,7 +102,6 @@ fn card_row<'a>(
     subtitle: &'a str,
     item: &Card,
 ) -> Element<'a, Message, AppTheme> {
-    let p = &player.app_theme.palette;
     let dir = player.strings.direction;
     let thumb = player.thumbnail_index.get(item.provider, &item.id);
     let leading = leading_number(index);
@@ -153,13 +152,8 @@ fn card_row<'a>(
     );
     track_row(
         main,
-        if is_dragging_this || is_hovered {
-            p.bg_hover
-        } else {
-            p.bg
-        },
+        card_row_style(is_dragging_this || is_hovered, is_dragging_this),
         None,
-        is_dragging_this.then_some(p.accent),
     )
     .into()
 }

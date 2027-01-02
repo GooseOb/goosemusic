@@ -73,11 +73,7 @@ pub fn start(
                     artist: Some(&artist),
                     album: None,
                     cover_url: None,
-                    duration: if duration_secs > 0.0 {
-                        Some(Duration::from_secs_f32(duration_secs))
-                    } else {
-                        None
-                    },
+                    duration: (duration_secs > 0.0).then(|| Duration::from_secs_f32(duration_secs)),
                 };
                 if let Err(e) = controls.set_metadata(metadata) {
                     warn!("Failed to set metadata: {}", e);

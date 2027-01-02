@@ -6,6 +6,99 @@ use iced::{
 
 use crate::presentation::theme::{self, blend_colors, AppTheme, Palette};
 
+#[derive(Debug, Clone, Copy)]
+pub enum RowTone {
+    DropTarget,
+    Active,
+    Hover,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum TrackRowEmphasis {
+    Selected,
+    Current,
+    None,
+}
+
+pub fn sidebar_row_style(
+    tone: Option<RowTone>,
+    is_dragging_this: bool,
+) -> impl Fn(&AppTheme) -> container::Style + 'static {
+    move |theme| {
+        let p = &theme.palette;
+        let background = match tone {
+            Some(RowTone::DropTarget) => Some(p.bg_current),
+            Some(RowTone::Active) => Some(p.bg_current.scale_alpha(0.7)),
+            Some(RowTone::Hover) => Some(p.bg_hover.scale_alpha(0.7)),
+            None => None,
+        };
+        let border = border::rounded(theme::RADIUS_MD);
+        let border = if is_dragging_this {
+            border.width(2.0).color(p.accent)
+        } else {
+            border
+        };
+        container::Style {
+            background: background.map(Into::into),
+            border,
+            ..Default::default()
+        }
+    }
+}
+
+fn row_border_with_color(color: iced::Color) -> border::Border {
+    border::Border {
+        width: 1.0,
+        color,
+        radius: 0.0.into(),
+    }
+}
+
+pub fn track_row_style(
+    emphasis: TrackRowEmphasis,
+    interacting: bool,
+    outlined: bool,
+) -> impl Fn(&AppTheme) -> container::Style + 'static {
+    move |theme| {
+        let p = &theme.palette;
+        let bg = match emphasis {
+            TrackRowEmphasis::Selected => {
+                p.bg_current
+                    .scale_alpha(if interacting { 0.8 } else { 1.0 })
+            }
+            TrackRowEmphasis::Current => {
+                p.bg_current
+                    .scale_alpha(if interacting { 0.8 } else { 0.6 })
+            }
+            TrackRowEmphasis::None if interacting => p.bg_hover,
+            TrackRowEmphasis::None => p.bg,
+        };
+        container::Style {
+            background: Some(bg.into()),
+            border: outlined
+                .then_some(if interacting { p.accent } else { p.fg_muted })
+                .map_or_default(row_border_with_color),
+            ..Default::default()
+        }
+    }
+}
+
+pub fn card_row_style(
+    highlighted: bool,
+    dragging: bool,
+) -> impl Fn(&AppTheme) -> container::Style + 'static {
+    move |theme| {
+        let p = &theme.palette;
+        container::Style {
+            background: Some(if highlighted { p.bg_hover } else { p.bg }.into()),
+            border: dragging
+                .then_some(p.accent)
+                .map_or_default(row_border_with_color),
+            ..Default::default()
+        }
+    }
+}
+
 /// Button style skeleton: `bg`/`text_color` receive the palette and whether
 /// the button is hovered or pressed; `None` bg means transparent.
 pub fn button_style<B, T>(
@@ -84,6 +177,18 @@ pub fn bg_toast(is_error: bool) -> impl Fn(&AppTheme) -> container::Style + 'sta
     }
 }
 
+pub fn fg_from(
+    color: impl Fn(&Palette) -> Color + 'static,
+) -> impl Fn(&AppTheme) -> text::Style + 'static {
+    move |theme| text::Style {
+        color: Some(color(&theme.palette)),
+    }
+}
+
+pub fn fg_or_secondary(emphasized: bool) -> impl Fn(&AppTheme) -> text::Style + 'static {
+    fg_from(move |p| if emphasized { p.fg } else { p.fg_secondary })
+}
+
 pub fn fg_secondary() -> impl Fn(&AppTheme) -> text::Style + 'static {
     |theme| text::Style {
         color: Some(theme.palette.fg_secondary),
@@ -109,11 +214,15 @@ pub fn fg_tab(active: bool) -> impl Fn(&AppTheme) -> text::Style + 'static {
 }
 
 pub fn icon_style(
-    color: fn(&Palette) -> Color,
+    color: impl Fn(&Palette) -> Color + 'static,
 ) -> impl Fn(&AppTheme, svg::Status) -> svg::Style + 'static {
     move |theme, _| svg::Style {
         color: Some(color(&theme.palette)),
     }
+}
+
+pub fn icon_style_nav(enabled: bool) -> impl Fn(&AppTheme, svg::Status) -> svg::Style + 'static {
+    icon_style(move |p| if enabled { p.fg } else { p.fg_muted })
 }
 
 pub fn icon_style_fg() -> impl Fn(&AppTheme, svg::Status) -> svg::Style + 'static {
@@ -166,10 +275,6 @@ pub fn icon_style_tab(active: bool) -> impl Fn(&AppTheme, svg::Status) -> svg::S
             theme.palette.fg_muted
         }),
     }
-}
-
-pub fn icon_color(color: Color) -> impl Fn(&AppTheme, svg::Status) -> svg::Style + 'static {
-    move |_, _| svg::Style { color: Some(color) }
 }
 
 pub fn button_style_primary() -> impl Fn(&AppTheme, button::Status) -> button::Style + 'static {
@@ -278,11 +383,7 @@ pub fn button_style_scope(
 
 pub fn context_menu_item_style(active: bool) -> impl Fn(&AppTheme) -> container::Style + 'static {
     move |theme| container::Style {
-        background: if active {
-            Some(theme.palette.bg_hover.into())
-        } else {
-            None
-        },
+        background: active.then(|| theme.palette.bg_hover.into()),
         border: border::rounded(theme::RADIUS_SM),
         ..Default::default()
     }
@@ -338,6 +439,16 @@ fn emphasis_fg(p: &Palette, emphasized: bool) -> Color {
     } else {
         p.fg_secondary
     }
+}
+
+pub fn button_style_fg_or_muted(
+    emphasized: bool,
+) -> impl Fn(&AppTheme, button::Status) -> button::Style + 'static {
+    button_style(
+        |_, _| None,
+        move |p, _| if emphasized { p.fg } else { p.fg_muted },
+        0.0,
+    )
 }
 
 pub fn button_style_hist() -> impl Fn(&AppTheme, button::Status) -> button::Style + 'static {

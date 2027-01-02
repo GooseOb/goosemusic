@@ -320,21 +320,31 @@ pub(super) fn track_from_raw_row(
     ))
 }
 
+fn dedup_tracks<'a>(
+    nodes: impl IntoIterator<Item = &'a Value>,
+    from_node: impl Fn(&'a Value) -> Option<Track>,
+) -> Vec<Track> {
+    let mut seen = HashSet::new();
+    nodes
+        .into_iter()
+        .filter_map(from_node)
+        .filter(|track| {
+            track
+                .provider_id(ProviderId::YouTube)
+                .is_none_or(|id| seen.insert(id.to_string()))
+        })
+        .collect()
+}
+
 pub(super) fn raw_rows_tracks(
     value: &Value,
     album: Option<&TrackAlbum>,
     fallback_artists: &[MusicArtistRef],
     fallback_thumbnail: &str,
 ) -> Vec<Track> {
-    let mut seen = HashSet::new();
-    collect_music_rows(value)
-        .into_iter()
-        .filter_map(|row| track_from_raw_row(row, album, fallback_artists, fallback_thumbnail))
-        .filter(|track| match track.provider_id(ProviderId::YouTube) {
-            Some(id) => seen.insert(id.to_string()),
-            None => true,
-        })
-        .collect()
+    dedup_tracks(collect_music_rows(value), |row| {
+        track_from_raw_row(row, album, fallback_artists, fallback_thumbnail)
+    })
 }
 
 pub(super) fn raw_tracks(value: &Value) -> Vec<Track> {
@@ -381,15 +391,9 @@ pub(super) fn track_from_two_row(
 }
 
 pub(super) fn raw_two_row_tracks(value: &Value, fallback_artists: &[MusicArtistRef]) -> Vec<Track> {
-    let mut seen = HashSet::new();
-    collect_two_row_cards(value)
-        .into_iter()
-        .filter_map(|card| track_from_two_row(card, fallback_artists))
-        .filter(|track| match track.provider_id(ProviderId::YouTube) {
-            Some(id) => seen.insert(id.to_string()),
-            None => true,
-        })
-        .collect()
+    dedup_tracks(collect_two_row_cards(value), |card| {
+        track_from_two_row(card, fallback_artists)
+    })
 }
 
 pub(super) fn normalize_playlist_id(id: &str) -> &str {

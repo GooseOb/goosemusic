@@ -1,7 +1,7 @@
 use iced::{
     alignment,
     widget::{container, scrollable, text, Column, Container, Id, Row},
-    Color, Element, Length,
+    Element, Length,
 };
 
 use super::{
@@ -69,29 +69,17 @@ pub fn inner_row_layout<'a>(
         })
 }
 
-/// Wraps row content in a container with an optional fixed height and
-/// background color. `id` (when `Some`) tags the container so the bounds
-/// `Operation` can capture its measured geometry for drop-target
-/// hit-testing.
+/// Wraps row content in a themed container of fixed height. `id` (when `Some`)
+/// tags the container so the bounds `Operation` can capture its measured
+/// geometry for drop-target hit-testing.
 pub fn track_row<'a>(
     content: impl Into<Element<'a, Message, AppTheme>>,
-    bg: Color,
+    style: impl Fn(&AppTheme) -> container::Style + 'static,
     id: Option<Id>,
-    border: Option<Color>,
 ) -> Container<'a, Message, AppTheme> {
     let container = Container::new(content)
         .height(theme::ROW_HEIGHT)
-        .style(move |_: &AppTheme| container::Style {
-            background: Some(bg.into()),
-            border: border.map_or(iced::border::Border::default(), |color| {
-                iced::border::Border {
-                    width: 1.0,
-                    color,
-                    radius: 0.0.into(),
-                }
-            }),
-            ..Default::default()
-        });
+        .style(style);
     if let Some(id) = id {
         container.id(id)
     } else {

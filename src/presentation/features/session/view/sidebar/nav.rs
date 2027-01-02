@@ -9,7 +9,7 @@ use crate::presentation::{
     model::{Message, MusicPlayer, ViewData, ViewKind},
     theme,
     theme::AppTheme,
-    ui::styles::{button_style_nav, button_style_panel_item, icon_color, icon_style_tab},
+    ui::styles::{button_style_nav, button_style_panel_item, icon_style_nav, icon_style_tab},
 };
 
 pub(super) fn sidebar_button<'a>(
@@ -23,23 +23,16 @@ pub(super) fn sidebar_button<'a>(
 pub(super) fn nav_icon_button(
     can: bool,
     icon: &'static [u8],
-    p: &crate::presentation::theme::Palette,
     on_press: Message,
 ) -> Element<'static, Message, AppTheme> {
     Button::new(
-        Container::new(
-            icons::icon(icon, theme::ICON_SIZE_MD).style(icon_color(if can {
-                p.fg
-            } else {
-                p.fg_muted
-            })),
-        )
-        .center(Length::Fill),
+        Container::new(icons::icon(icon, theme::ICON_SIZE_MD).style(icon_style_nav(can)))
+            .center(Length::Fill),
     )
     .padding(theme::SPACING_2XS)
     .style(button_style_nav(can))
     .height(Length::Shrink)
-    .on_press_maybe(if can { Some(on_press) } else { None })
+    .on_press_maybe(can.then_some(on_press))
     .into()
 }
 

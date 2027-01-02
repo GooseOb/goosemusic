@@ -16,7 +16,7 @@ use crate::{
         theme::AppTheme,
         ui::{
             scroll::ScrollTarget,
-            styles::fg_secondary,
+            styles::{fg_or_secondary, fg_secondary, sidebar_row_style, RowTone},
             widgets::{thumbnail, toggle_bookmark_button},
         },
     },
@@ -27,7 +27,6 @@ pub(super) fn library_row<'a>(
     item: &'a Card,
     index: usize,
 ) -> Element<'a, Message, AppTheme> {
-    let p = &player.app_theme.palette;
     let is_active = match &player.view_data().kind {
         ViewKind::Artist(entry) => entry.id == item.id,
         ViewKind::Album(r) => r.id == item.id,
@@ -38,17 +37,13 @@ pub(super) fn library_row<'a>(
         player.drag.pressed,
         Some(PressedDrag { what: Pressed::Card(ref c, _), .. }) if c == item
     );
-    let text_color = if is_active || is_dragging_this {
-        p.fg
-    } else {
-        p.fg_secondary
-    };
     let thumb = player.thumbnail_index.get(item.provider, &item.id);
     let thumb = thumbnail(theme::ICON_SIZE_LG + 4.0, thumb);
     let is_hovered = player.drag.is_hovered_card(item);
     let dir = player.strings.direction;
+    let label_style = fg_or_secondary(is_active || is_dragging_this);
     let label = dir.leading(
-        dir.row([thumb, text(&item.title).color(text_color).into()].into_iter())
+        dir.row([thumb, text(&item.title).style(label_style).into()].into_iter())
             .spacing(theme::SPACING_MD)
             .align_y(alignment::Vertical::Center),
     );
@@ -56,12 +51,12 @@ pub(super) fn library_row<'a>(
         .padding(theme::SPACING_XS)
         .on_press(Message::ToggleLibrarySave(item.clone()));
 
-    let background = if is_dragging_this {
-        Some(p.bg_current.into())
+    let tone = if is_dragging_this {
+        Some(RowTone::DropTarget)
     } else if is_active {
-        Some(p.bg_current.scale_alpha(0.7).into())
+        Some(RowTone::Active)
     } else if is_hovered {
-        Some(p.bg_hover.scale_alpha(0.7).into())
+        Some(RowTone::Hover)
     } else {
         None
     };
@@ -69,8 +64,7 @@ pub(super) fn library_row<'a>(
         shared_row(
             dir,
             [label, toggle_btn.into()].into_iter(),
-            background,
-            is_dragging_this,
+            sidebar_row_style(tone, is_dragging_this),
         )
         .id(iced::widget::Id::from(format!("library:{index}"))),
     )

@@ -73,6 +73,7 @@ if no commit is prompted.
 
 - `bg_*()` / `button_style_*` → `impl Fn(&AppTheme) -> container::Style` (in
   `presentation/ui/styles.rs`); slider styling via `AppTheme`'s `slider::Catalog`.
+  Views pass semantic state to these constructors and never read `player.app_theme`.
   `Vertical::Top` (not `::Start`); `rule::horizontal(height)` for dividers.
 - Icons: `include_bytes!` + `icon(data,color,size)` →
   `svg::Svg::new(svg::Handle::from_memory(data))`. `Text` uses `.center()`/

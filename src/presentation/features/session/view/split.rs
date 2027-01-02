@@ -8,9 +8,9 @@ use super::content::view_main_content;
 use crate::presentation::{
     icons,
     model::{pane::PaneId, Message, MusicPlayer},
-    theme::{self, AppTheme, Palette},
+    theme::{self, AppTheme},
     ui::{
-        styles::{button_style_nav, fg_secondary, icon_color},
+        styles::{button_style_nav, fg_secondary, icon_style_nav},
         widgets::{or_space, TruncatedText},
     },
 };
@@ -98,24 +98,17 @@ fn view_pane(player: &MusicPlayer, pane: PaneId) -> Element<'_, Message, AppThem
 fn view_pane_header(player: &MusicPlayer, pane: PaneId) -> Element<'_, Message, AppTheme> {
     let can_back = player.can_navigate_back(pane);
     let can_forward = player.can_navigate_forward(pane);
-    let p = player.app_theme.palette;
     let dir = player.strings.direction;
     let (back_icon, forward_icon) = dir.mirrored_pair(icons::BACK_ICON, icons::FORWARD_ICON);
     let buttons = [
-        header_button(&p, can_back, back_icon, Message::NavigateBack(pane)).into(),
-        header_button(
-            &p,
-            can_forward,
-            forward_icon,
-            Message::NavigateForward(pane),
-        )
-        .into(),
+        header_button(can_back, back_icon, Message::NavigateBack(pane)).into(),
+        header_button(can_forward, forward_icon, Message::NavigateForward(pane)).into(),
         TruncatedText::new(pane_title(player, pane))
             .size(theme::TEXT_SIZE_SM)
             .style(fg_secondary())
             .align_x(dir.align())
             .into(),
-        header_button(&p, true, icons::CLOSE_ICON, Message::ClosePane(pane)).into(),
+        header_button(true, icons::CLOSE_ICON, Message::ClosePane(pane)).into(),
     ];
     dir.row(buttons.into_iter())
         .spacing(theme::SPACING_XS)
@@ -125,21 +118,14 @@ fn view_pane_header(player: &MusicPlayer, pane: PaneId) -> Element<'_, Message, 
 }
 
 fn header_button(
-    p: &Palette,
     can: bool,
     icon_data: &'static [u8],
     on_press: Message,
 ) -> Button<'static, Message, AppTheme> {
-    Button::new(
-        icons::icon(icon_data, theme::ICON_SIZE_SM).style(icon_color(if can {
-            p.fg
-        } else {
-            p.fg_muted
-        })),
-    )
-    .padding(theme::SPACING_XS)
-    .style(button_style_nav(can))
-    .on_press_maybe(can.then_some(on_press))
+    Button::new(icons::icon(icon_data, theme::ICON_SIZE_SM).style(icon_style_nav(can)))
+        .padding(theme::SPACING_XS)
+        .style(button_style_nav(can))
+        .on_press_maybe(can.then_some(on_press))
 }
 
 fn pane_title(player: &MusicPlayer, pane: PaneId) -> &str {
